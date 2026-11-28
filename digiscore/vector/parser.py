@@ -842,9 +842,9 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
                         staff.clef_octave = 0
                     elif c_name.startswith("cClef"):
                         # The clef's centre marks its line (alto: 3, tenor: 4)
-                        bb = staff_clefs[0].get("bbox")
-                        cy = (bb[1] + bb[3]) / 2 if bb and bb[3] - bb[1] < 6 * staff.line_spacing \
-                            else staff_clefs[0]["y"]
+                        # (the glyph origin, not the box centre: some fonts, such as
+                        # MuseScore's, have a box taller than the glyph)
+                        cy = staff_clefs[0]["y"]
                         line = int(round((staff.bottom_y - cy) / staff.line_spacing)) + 1
                         staff.clef_sign = "C"
                         staff.clef_line = min(5, max(1, line))
