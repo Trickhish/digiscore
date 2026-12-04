@@ -108,6 +108,9 @@ def _same_bar_length(a: str, b: str) -> bool:
     return Fraction(na, da) == Fraction(nb, db)
 
 
+last_report = None  # digiscore.validate.Report of the last conversion
+
+
 def convert_score(
     input_path: str,
     output_path: Optional[str] = None,
@@ -317,6 +320,15 @@ def convert_score(
             meta = vc.extract_metadata(abs_input)
             if meta and not meta.get("error"):
                 xml_content = enrich_musicxml_with_metadata(xml_content, meta)
+
+    # Does the result make sense? (kept in `last_report`; the CLI prints it)
+    global last_report
+    last_report = None
+    try:
+        from digiscore.validate import check
+        last_report = check(xml_content)
+    except Exception as e:  # a failing check never costs the conversion
+        warnings.warn(f"Result checks skipped: {e}")
 
     # Save output
     out_p.parent.mkdir(parents=True, exist_ok=True)

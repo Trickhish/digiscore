@@ -67,6 +67,11 @@ def main():
         help="One part per voice: staves shared by two voices (SA, TB) become two parts.",
     )
     parser.add_argument(
+        "--report",
+        action="store_true",
+        help="List every finding of the result checks (bars that do not add up, copied parts...).",
+    )
+    parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
@@ -107,6 +112,15 @@ def main():
             split_voices=args.split_voices,
         )
         print(f"[+] Successfully generated: {out_file}")
+        from digiscore import pipeline
+        rep = pipeline.last_report
+        if rep is not None:
+            if args.report:
+                print(f"[i] Result checks: {rep.summary()}")
+                if rep.findings:
+                    print(rep.format())
+            elif not rep.ok:
+                print(f"[!] Result checks: {rep.summary()} (run with --report for the details)")
     except Exception as e:
         print(f"[-] Conversion failed: {e}", file=sys.stderr)
         if args.verbose:

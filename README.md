@@ -113,6 +113,27 @@ clean 130 DPI scans of these scores, less where the OMR itself struggles).
 - `--split-voices`: One part per voice for staves shared by two voices.
 - `-v, --verbose`: Display verbose progress output.
 
+### Result checks
+
+Every conversion ends with checks that need no reference score
+(`digiscore/validate.py`). The CLI prints a one-line summary when something is
+off; `--report` lists every finding:
+
+```bash
+digiscore score.pdf -o out.musicxml --report
+```
+- **errors:** a bar holding more music than its time signature (when the same
+  excess repeats bar after bar, the time signature itself is flagged as probably
+  misread), parts with different bar counts;
+- **warnings:** a voice copied into another, an empty part, notes far outside the
+  voice's range (an octave or clef error), many bars shorter than the signature;
+- **notes:** a few short bars (pickups, volta endings), tied notes that go
+  nowhere, a sung part without lyrics while the others have them.
+
+In Python: `digiscore.pipeline.last_report` after `convert_score(...)`, or
+`digiscore.validate.check(path_or_xml)`. On the synthetic set it finds nothing; on
+real scans it points at what to look at, where there is no reference to compare to.
+
 ## Python API
 
 ```python

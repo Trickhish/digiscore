@@ -1100,6 +1100,14 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
                         m.notes, staff.line_spacing, (staff.top_y + staff.bottom_y) / 2,
                         bar_len=cur_beats * 4.0 / cur_beat_type,
                     )
+                    # A whole rest alone in a voice rests the whole bar, whatever its length
+                    bar_q = cur_beats * 4.0 / cur_beat_type
+                    for events in voices:
+                        if (len(events) == 1 and len(events[0]) == 1 and events[0][0].get("is_rest")
+                                and "Whole" in events[0][0].get("glyph_name", "")
+                                and abs(bar_q - 4.0) > 1e-6):
+                            events[0][0]["duration_quarters"] = bar_q
+                            events[0][0]["measure_rest"] = True
                     m_dict["voices"] = [
                         [[_note_out(n, v_idx + 1) for n in ev] for ev in events]
                         for v_idx, events in enumerate(voices)
