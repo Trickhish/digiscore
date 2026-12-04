@@ -561,6 +561,83 @@ def _settle_grace(notes: List[dict], bar_len: float, sp: float, mid: float) -> N
         n["dot_count"] = 0
 
 
+def _build_voices(notes: List[dict], bar_q: float, sp: float, mid: float) -> List[List[List[dict]]]:
+    """Settle graces, split into voices, and give a lone whole rest the bar's length."""
+    _settle_grace(notes, bar_q, sp, mid)
+    voices = assign_voices(notes, sp, mid, bar_len=bar_q)
+    # A whole rest alone in a voice rests the whole bar, whatever its length
+    for events in voices:
+        if (len(events) == 1 and len(events[0]) == 1 and events[0][0].get("is_rest")
+                and "Whole" in events[0][0].get("glyph_name", "")
+                and abs(bar_q - 4.0) > 1e-6):
+            events[0][0]["duration_quarters"] = bar_q
+            events[0][0]["measure_rest"] = True
+    return voices
+
+
+def _fit_meter_from_bars(parts: List[dict], printed_ts: bool) -> None:
+    """
+    Nothing printed a time signature and the declared default disagrees with
+    the bar length most measures fill: the ink decides the meter, and the
+    voices are read again with the real bar length. Only longer bars count:
+    shorter ones are pickups and partial bars, not a misread meter.
+    """
+    if printed_ts:
+        return
+    from collections import Counter
+    counts: Counter = Counter()
+    for part in parts:
+        for m in part["measures"]:
+            total = max((sum(e[0].get("duration_quarters", 0.0) for e in v)
+                         for v in (m.get("voices") or [])), default=0.0)
+            if total:
+                counts[round(total, 3)] += 1
+    if not counts:
+        return
+    length, n = counts.most_common(1)[0]
+    measures = [m for part in parts for m in part["measures"]]
+    if not measures or n < 0.3 * sum(counts.values()):
+        return
+    first = measures[0]
+    declared = first["time_beats"] * 4.0 / first["time_beat_type"]
+    if length <= declared + 1e-6 or abs(length - round(length)) > 1e-6:
+        return
+    # A printed meter stands (Br-120: printed 3/4 with a few longer phrase
+    # bars). But a meter contradicted by most of the ink - a misread on a
+    # faint scan - yields to the ink
+    if printed_ts and n < 0.6 * sum(counts.values()):
+        return
+    length = int(round(length))
+    # Beat unit by the ink: bars filled with long events (halves and more) are
+    # read in half notes (6 beats -> 3/2), shorter ones in quarters (6 -> 6/4)
+    durs = sorted(e[0].get("duration_quarters", 0.0)
+                  for m in measures for v in (m.get("voices") or []) for e in v
+                  if e and not e[0].get("is_rest"))
+    med = durs[len(durs) // 2] if durs else 1.0
+    if med >= 1.5 and length % 2 == 0:
+        beats, beat_type = length // 2, 2
+    else:
+        beats, beat_type = length, 4
+    if beats * 4.0 / beat_type != float(length):
+        return
+    print(f"[*] No time signature printed but most bars hold {beats}/{beat_type}; fitting the meter")
+    orig = (first["time_beats"], first["time_beat_type"])
+    for m in measures:
+        # Only the measures on the default meter change: a printed change stays
+        if (m["time_beats"], m["time_beat_type"]) != orig:
+            continue
+        m["time_beats"], m["time_beat_type"], m["time_symbol"] = beats, beat_type, None
+        notes = m.get("notes")
+        if not notes:
+            continue
+        voices = _build_voices(notes, float(length), m.get("line_spacing", 5.0),
+                               m.get("staff_mid", 0.0))
+        m["voices"] = [
+            [[_note_out(note, v_idx + 1) for note in ev] for ev in events]
+            for v_idx, events in enumerate(voices)
+        ]
+
+
 def _apply_ottavas(staff: Staff, notes: List[dict], glyphs: List[dict], drawings: List[dict]) -> None:
     """
     8va / 8vb lines: the "8" glyph, then a dashed line to the end of the
@@ -974,6 +1051,7 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
     score_time_beat_type = 4
     score_time_symbol = None
     score_time_seen = None
+    printed_ts_change = False
     part_time: Dict[int, tuple] = {}
     score_tempo = None
 
@@ -1294,6 +1372,8 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
 
                 # Time signature changes inside the staff (stacked digit pairs after the header)
                 ts_changes = find_time_signature_changes(glyphs, staff, first_header_note_x)
+                if ts_changes:
+                    printed_ts_change = True
 
                 # Renumber measures consecutively
                 cur_beats = staff.time_beats or score_time_beats
@@ -1319,24 +1399,15 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
                         "clef_line": staff.clef_line,
                         "clef_octave": staff.clef_octave,
                         "notes": m.notes,
+                        "line_spacing": staff.line_spacing,
+                        "staff_mid": (staff.top_y + staff.bottom_y) / 2,
                         # Every part has a staff of its own in this system (scores
                         # that mix shared SA/TB staves with four-staff passages)
                         "own_staff": len(sys.staves) >= part_count,
                     }
-                    _settle_grace(m.notes, cur_beats * 4.0 / cur_beat_type, staff.line_spacing,
-                                  (staff.top_y + staff.bottom_y) / 2)
-                    voices = assign_voices(
-                        m.notes, staff.line_spacing, (staff.top_y + staff.bottom_y) / 2,
-                        bar_len=cur_beats * 4.0 / cur_beat_type,
-                    )
-                    # A whole rest alone in a voice rests the whole bar, whatever its length
                     bar_q = cur_beats * 4.0 / cur_beat_type
-                    for events in voices:
-                        if (len(events) == 1 and len(events[0]) == 1 and events[0][0].get("is_rest")
-                                and "Whole" in events[0][0].get("glyph_name", "")
-                                and abs(bar_q - 4.0) > 1e-6):
-                            events[0][0]["duration_quarters"] = bar_q
-                            events[0][0]["measure_rest"] = True
+                    voices = _build_voices(m.notes, bar_q, staff.line_spacing,
+                                           (staff.top_y + staff.bottom_y) / 2)
                     m_dict["voices"] = [
                         [[_note_out(n, v_idx + 1) for n in ev] for ev in events]
                         for v_idx, events in enumerate(voices)
@@ -1403,6 +1474,8 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
             # Largest font / center text is usually title
             if not title and len(txt) > 2 and not txt.startswith("©"):
                 title = txt
+
+    _fit_meter_from_bars(parts, printed_ts=score_time_seen is not None or printed_ts_change)
 
     _pair_ties(parts)
     for k, part in enumerate(parts):
