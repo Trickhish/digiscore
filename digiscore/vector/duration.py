@@ -176,6 +176,30 @@ def resolve_note_durations(
                 n["beam_levels"] = levels
                 n["type"], n["duration_quarters"] = BLACK_DURATIONS[min(levels, 4)]
 
+    # A chord's stem runs through every head of the chord: its direction is the
+    # stem's own (an up stem stands at the lowest head and rises past the top
+    # one, a down stem at the highest head and falls past the bottom one), not
+    # the relation of its midpoint to each head it happens to pass through. A
+    # head in the middle of a chord stem otherwise takes an arbitrary
+    # direction and the chord is scattered over both voices.
+    by_stem: Dict[int, List[dict]] = {}
+    for n in notes:
+        if not n.get("is_rest") and n.get("stem") is not None:
+            by_stem.setdefault(id(n["stem"]), []).append(n)
+    for group in by_stem.values():
+        if len(group) < 2 or len({round(n["y"], 1) for n in group}) < 2:
+            continue  # a unison: the heads agree anyway
+        stem = group[0]["stem"]
+        top, bot = min(n["y"] for n in group), max(n["y"] for n in group)
+        if abs(stem.y0 - top) <= 0.75 * line_spacing and stem.y1 >= bot + 1.0 * line_spacing:
+            d = "down"
+        elif abs(stem.y1 - bot) <= 0.75 * line_spacing and stem.y0 <= top - 1.0 * line_spacing:
+            d = "up"
+        else:
+            continue
+        for n in group:
+            n["stem_dir"] = d
+
     # One printed head carrying two stems, one up and one down, is a unison of
     # two voices sharing the head (a two-voice staff): both sing it, so the
     # head is duplicated and the copy takes the other stem
