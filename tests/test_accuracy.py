@@ -102,7 +102,7 @@ def test_every_bar_fills_its_time_signature(pdf):
         assert _bar_length_errors(p) == 0, p.partName
 
 
-XSD = "/tmp/opencode/xsd/musicxml.xsd"
+XSD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "musicxml", "musicxml.xsd")
 
 
 @pytest.mark.skipif(not os.path.isfile(XSD), reason="MusicXML 4.0 XSD not downloaded")

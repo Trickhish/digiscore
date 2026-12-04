@@ -52,8 +52,10 @@ def main():
         if 'parts' not in base: continue
         sd = split_voices(base)
         if len(sd['parts']) != 2 * len(base['parts']) or len(base['parts']) != 2: continue
-        open('/tmp/opencode/sp.musicxml', 'w').write(build_musicxml(sd))
-        S = music21.converter.parse('/tmp/opencode/sp.musicxml')
+        import tempfile
+        with tempfile.NamedTemporaryFile('w', suffix='.musicxml', delete=False) as tf:
+            tf.write(build_musicxml(sd))
+        S = music21.converter.parse(tf.name)
         G = music21.converter.parse(f[:-4] + '.mxl')
         rs = []
         for i in range(4):

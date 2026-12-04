@@ -11,3 +11,8 @@ out/
 tmp/
 *.omr
 vendor/
+# big files: downloaded engines and models, example archives
+examples/*.zip
+*.zip
+*.deb
+*.traineddata

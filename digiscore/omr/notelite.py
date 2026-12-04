@@ -15,8 +15,6 @@ from typing import List, Optional
 
 DEFAULT_NOTELITE_PATHS = [
     os.environ.get("NOTELITE_BIN"),
-    str(Path(__file__).resolve().parents[2] / "vendor" / "audiveris" / "bin" / "NoteLite"),
-    "/tmp/opencode/tools/app-5.13.0/bin/NoteLite",
     "/opt/notelite/bin/NoteLite",
     "/usr/local/bin/NoteLite",
     shutil.which("NoteLite"),
@@ -31,11 +29,20 @@ DEFAULT_TESSDATA_DIRS = [
 ]
 
 
-def find_notelite_binary() -> Optional[str]:
-    """Finds the NoteLite / Audiveris executable path."""
-    for path in DEFAULT_NOTELITE_PATHS:
+def find_notelite_binary(download: bool = False) -> Optional[str]:
+    """
+    Finds the NoteLite / Audiveris executable path: the data folder's copy
+    (see digiscore.deps), then the usual places. With download=True an Audiveris
+    release is downloaded when none is found.
+    """
+    from digiscore import deps
+    for path in [os.environ.get("NOTELITE_BIN"), str(deps.audiveris_binary())] + DEFAULT_NOTELITE_PATHS[1:]:
         if path and os.path.isfile(path) and os.access(path, os.X_OK):
             return path
+    if download:
+        got = deps.ensure_audiveris()
+        if got:
+            return str(got)
     return None
 
 
@@ -49,8 +56,17 @@ def is_notelite_available() -> bool:
     return find_notelite_binary() is not None
 
 
-def find_tessdata_dir() -> Optional[str]:
-    """Finds the tessdata directory containing traineddata models."""
+def find_tessdata_dir(download: bool = False) -> Optional[str]:
+    """
+    Finds the tessdata directory containing traineddata models. Audiveris needs
+    models with the legacy engine's components, which the data folder's copy has
+    (downloaded with download=True) and many distributions' packages lack.
+    """
+    from digiscore import deps
+    if os.environ.get("TESSDATA_PREFIX") is None:
+        own = deps.ensure_tessdata() if download else (deps.tessdata_path() if deps.has_tessdata() else None)
+        if own:
+            return str(own)
     for p in DEFAULT_TESSDATA_DIRS:
         if p and os.path.isdir(p) and (Path(p) / "eng.traineddata").is_file():
             return p
@@ -232,10 +248,11 @@ def run_notelite_omr(
     Returns:
         Path to the generated MusicXML file.
     """
-    notelite_bin = find_notelite_binary()
+    notelite_bin = find_notelite_binary(download=True)
     if not notelite_bin:
         raise RuntimeError(
-            "NoteLite / Audiveris binary not found. Please install NoteLite or set NOTELITE_BIN."
+            "NoteLite / Audiveris binary not found and could not be downloaded. "
+            "Run `digiscore --setup`, install Audiveris or set NOTELITE_BIN."
         )
 
     abs_pdf = os.path.abspath(pdf_path)
@@ -268,7 +285,7 @@ def run_notelite_omr(
 
     # Prepare environment with TESSDATA_PREFIX
     env = os.environ.copy()
-    tessdata = find_tessdata_dir()
+    tessdata = find_tessdata_dir(download=True)
     if tessdata:
         env["TESSDATA_PREFIX"] = tessdata
 

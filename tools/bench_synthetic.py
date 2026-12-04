@@ -267,7 +267,7 @@ def compare(pred_path, gt_path, choir=False):
     tg, tp = time_sigs(gt_path), time_sigs(pred_path)
     res["time"] = "ok" if [x[1:] for x in tg] == [x[1:] for x in tp] else f"{tp} != {tg}"
     res["valid"] = None
-    xsd = os.environ.get("MUSICXML_XSD", "/tmp/opencode/xsd/musicxml.xsd")
+    xsd = os.environ.get("MUSICXML_XSD", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "data", "musicxml", "musicxml.xsd"))
     if os.path.isfile(xsd):
         res["valid"] = etree.XMLSchema(etree.parse(xsd)).validate(etree.parse(pred_path))
     return res

@@ -28,6 +28,11 @@ LSTM_TESSDATA_DIRS = [
     "/usr/share/tesseract-ocr/5/tessdata",
     "/usr/share/tessdata",
 ]
+try:  # the models digiScore downloads for Audiveris read lyrics too
+    from digiscore.deps import tessdata_path as _own_tessdata
+    LSTM_TESSDATA_DIRS.append(str(_own_tessdata()))
+except Exception:  # pragma: no cover
+    pass
 
 HYPHENS = "-\u2010\u2011\u2012\u2013\u2014\u2212_"
 

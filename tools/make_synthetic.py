@@ -211,7 +211,7 @@ def make_score(seed: int):
 
 
 def find_mscore(explicit=None):
-    for c in [explicit, os.environ.get("MSCORE"), "/tmp/opencode/tools/ms/squashfs-root/AppRun",
+    for c in [explicit, os.environ.get("MSCORE"), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "vendor", "musescore", "AppRun"),
               shutil.which("mscore4portable"), shutil.which("mscore"), shutil.which("musescore")]:
         if c and os.path.exists(c):
             return c

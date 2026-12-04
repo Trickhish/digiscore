@@ -20,11 +20,21 @@ cd digiScore
 pip install -e .
 ```
 
-### NoteLite OMR Setup (for Scanned Scores)
+### Scanned scores: the OMR engine (downloaded for you)
+Scanned scores need the Audiveris OMR engine, Tesseract models that include the
+legacy engine, and Java 17 or later (not downloaded). digiScore fetches the first
+two on first use into `vendor/` (a source checkout) or `~/.cache/digiscore`
+(`DIGISCORE_HOME` overrides; `DIGISCORE_NO_DOWNLOAD=1` turns downloading off):
 
-digiScore automatically detects and uses NoteLite / Audiveris when available:
-- Place NoteLite or Audiveris in `vendor/audiveris/bin/NoteLite` (git-ignored; the open-source Audiveris 5.11 `.deb` unpacked there works) or export `NOTELITE_BIN=/path/to/NoteLite`.
-- Tesseract legacy OCR models can be configured via `TESSDATA_PREFIX=/opt/tessdata`.
+```bash
+digiscore --setup          # fetch everything now, check Java
+```
+- Audiveris 5.11 (about 80 MB) is downloaded for Linux x86_64. Elsewhere install
+  Audiveris or NoteLite yourself and set `NOTELITE_BIN=/path/to/bin/NoteLite`.
+- The models (`eng`, `fra`, `osd`, from tesseract-ocr/tessdata 4.1.0, about 50 MB)
+  matter: the `tessdata` of Linux distributions are LSTM only, and Audiveris then
+  finds no text and no lyrics. `TESSDATA_PREFIX` overrides.
+- The downloads are git-ignored.
 
 ## CLI Usage
 

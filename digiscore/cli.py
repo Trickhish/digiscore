@@ -23,7 +23,13 @@ def main():
     parser.add_argument(
         "input",
         type=str,
+        nargs="?",
         help="Path to the score PDF file.",
+    )
+    parser.add_argument(
+        "--setup",
+        action="store_true",
+        help="Download what scanned scores need (Audiveris, Tesseract models) and exit.",
     )
     parser.add_argument(
         "-o",
@@ -68,6 +74,15 @@ def main():
     )
 
     args = parser.parse_args()
+
+    if args.setup:
+        from digiscore.deps import data_dir, ensure_all
+        print(f"Data folder: {data_dir()}")
+        ok = ensure_all()
+        print("Ready." if ok else "Something is missing (see above).")
+        sys.exit(0 if ok else 1)
+    if not args.input:
+        parser.error("the input PDF is required (or use --setup)")
 
     input_path = Path(args.input)
     if not input_path.exists():

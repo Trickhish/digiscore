@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Dict, Optional, Tuple
 import pymupdf
 
-from digiscore.omr.notelite import is_notelite_available, run_notelite_omr
+from digiscore.omr.notelite import find_notelite_binary, is_notelite_available, run_notelite_omr
 from digiscore.omr import lyrics_ocr
 from digiscore.omr.book import read_book
 from digiscore.omr.postprocess import merge_split_parts
@@ -165,8 +165,9 @@ def convert_score(
             score_data = _split(score_data)
         xml_content = build_musicxml(score_data)
     elif selected_engine in ("notelite", "omr"):
-        if not is_notelite_available():
-            raise RuntimeError("NoteLite OMR engine is requested but not available.")
+        if not find_notelite_binary(download=True):
+            raise RuntimeError("The OMR engine (Audiveris) is not available and could not be downloaded; "
+                               "run `digiscore --setup` or set NOTELITE_BIN.")
         with tempfile.TemporaryDirectory(prefix="digiscore_omr_") as tmp_dir:
             tmp_mxl = os.path.join(tmp_dir, f"{input_stem}.mxl")
             tmp_book = os.path.join(tmp_dir, f"{input_stem}.omr")
