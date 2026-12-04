@@ -132,3 +132,30 @@ def test_tenor_on_a_plain_treble_clef_is_an_octave_lower():
     # a tenor already written low is left alone
     low = xml.replace("<octave>5</octave>", "<octave>3</octave>")
     assert fix_tenor_octave_xml(low) == low
+
+
+def test_garbled_part_names_take_the_known_name():
+    from digiscore.omr.postprocess import fix_part_names_xml
+    xml = ('<?xml version="1.0"?><score-partwise><part-list><score-part id="P1"><part-name>PiAno</part-name></score-part>'
+           '<score-part id="P2"><part-name>Soprano</part-name></score-part><score-part id="P3"><part-name>Voice 3</part-name></score-part>'
+           "</part-list></score-partwise>")
+    out = fix_part_names_xml(xml)
+    assert "<part-name>Piano</part-name>" in out and "Voice 3" in out and "Soprano" in out
+
+
+def test_two_keyboard_parts_become_one_part_of_two_staves():
+    from lxml import etree
+    from digiscore.omr.postprocess import merge_keyboard_staves
+
+    def part(pid, clef):
+        return (f'<part id="{pid}"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time>'
+                f"<clef><sign>{clef}</sign><line>2</line></clef></attributes>"
+                '<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice></note></measure></part>')
+    xml = ('<?xml version="1.0"?><score-partwise><part-list><score-part id="P1"><part-name>Piano</part-name></score-part>'
+           '<score-part id="P2"><part-name>Piano</part-name></score-part></part-list>' + part("P1", "G") + part("P2", "F") + "</score-partwise>")
+    root = etree.fromstring(merge_keyboard_staves(xml).encode())
+    assert len(root.findall("part")) == 1 and len(root.findall("part-list/score-part")) == 1
+    m = root.find("part/measure")
+    assert m.findtext("attributes/staves") == "2"
+    assert [c.get("number") for c in m.findall("attributes/clef")] == ["1", "2"]
+    assert [(e.tag, e.findtext("staff")) for e in m if e.tag in ("note", "backup")] == [("note", "1"), ("backup", None), ("note", "2")]

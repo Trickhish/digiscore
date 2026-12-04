@@ -401,3 +401,109 @@ def fix_tenor_octave_xml(xml_content: str) -> str:
         return xml_content
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8",
                           doctype=root.getroottree().docinfo.doctype or None).decode("utf-8")
+
+
+_KNOWN_PARTS = ["Soprano", "Alto", "Tenor", "Baritone", "Bass", "Piano", "Organ", "Harp", "Violin", "Viola",
+                "Cello", "Flute", "Oboe", "Clarinet", "Trumpet", "Guitar", "Continuo", "Chorus", "Solo"]
+
+
+def fix_part_names_xml(xml_content: str) -> str:
+    """OCR reads "Piano" as "PiAno": a part name one or two letters from a known name takes that name."""
+    import difflib
+    try:
+        root = etree.fromstring(xml_content.encode("utf-8"))
+    except etree.XMLSyntaxError:
+        return xml_content
+    changed = False
+    lower = {k.lower(): k for k in _KNOWN_PARTS}
+    for sp in root.findall("part-list/score-part"):
+        pn = sp.find("part-name")
+        if pn is None or not (pn.text or "").strip():
+            continue
+        text = pn.text.strip()
+        if text in _KNOWN_PARTS:
+            continue
+        hit = difflib.get_close_matches(text.lower(), list(lower), n=1, cutoff=0.8)
+        if hit and lower[hit[0]] != text:
+            pn.text = lower[hit[0]]
+            changed = True
+    if not changed:
+        return xml_content
+    return etree.tostring(root, xml_declaration=True, encoding="UTF-8",
+                          doctype=root.getroottree().docinfo.doctype or None).decode("utf-8")
+
+
+def merge_keyboard_staves(xml_content: str) -> str:
+    """
+    A piano or organ read as two parts of one name (a treble staff and a bass staff)
+    is one part of two staves: the bass staff's notes follow the treble's in each
+    bar, after a <backup>, tagged staff 2.
+    """
+    try:
+        root = etree.fromstring(xml_content.encode("utf-8"))
+    except etree.XMLSyntaxError:
+        return xml_content
+    plist = root.find("part-list")
+    sps = {sp.get("id"): sp for sp in plist.findall("score-part")}
+    parts = root.findall("part")
+    changed = False
+    for a, b in zip(parts, parts[1:]):
+        na = (sps.get(a.get("id")).findtext("part-name") or "") if sps.get(a.get("id")) is not None else ""
+        nb = (sps.get(b.get("id")).findtext("part-name") or "") if sps.get(b.get("id")) is not None else ""
+        if na not in ("Piano", "Organ") or na != nb:
+            continue
+        ma, mb = a.findall("measure"), b.findall("measure")
+        if len(ma) != len(mb) or a.find(".//staves") is not None:
+            continue
+        cla = a.find(".//clef/sign"); clb = b.find(".//clef/sign")
+        if cla is None or clb is None or cla.text != "G" or clb.text != "F":
+            continue
+        for c in a.findall(".//attributes/clef"):
+            c.set("number", "1")
+        for x, y in zip(ma, mb):
+            total = 0
+            for el in x:
+                if el.tag == "note" and el.find("chord") is None and el.find("grace") is None:
+                    total += int(el.findtext("duration") or 0)
+                elif el.tag == "forward":
+                    total += int(el.findtext("duration") or 0)
+                elif el.tag == "backup":
+                    total -= int(el.findtext("duration") or 0)
+            for n in x.findall("note"):
+                if n.find("staff") is None:
+                    v = n.find("voice")
+                    st = etree.Element("staff"); st.text = "1"
+                    (v if v is not None else n[-1]).addnext(st)
+            if total > 0:
+                bk = etree.SubElement(x, "backup")
+                etree.SubElement(bk, "duration").text = str(total)
+            for el in list(y):
+                if el.tag == "attributes":
+                    # the bass staff's clef joins the first bar's attributes as staff 2
+                    ax = x.find("attributes")
+                    if ax is not None:
+                        for c in el.findall("clef"):
+                            c.set("number", "2")
+                            ax.append(c)
+                    continue
+                if el.tag == "note":
+                    v = el.find("voice")
+                    if v is not None:
+                        v.text = str(int(v.text or 1) + 4)
+                    if el.find("staff") is None:
+                        st = etree.Element("staff"); st.text = "2"
+                        (v if v is not None else el[-1]).addnext(st)
+                x.append(el)
+        first = a.find("measure/attributes")
+        if first is not None:
+            stv = etree.Element("staves"); stv.text = "2"
+            anchor = first.find("time") if first.find("time") is not None else first.find("key")
+            (anchor if anchor is not None else first.find("divisions")).addnext(stv)
+        root.remove(b)
+        plist.remove(sps[b.get("id")])
+        changed = True
+        break
+    if not changed:
+        return xml_content
+    return etree.tostring(root, xml_declaration=True, encoding="UTF-8",
+                          doctype=root.getroottree().docinfo.doctype or None).decode("utf-8")

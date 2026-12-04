@@ -306,6 +306,10 @@ def convert_score(
             xml_content = drop_chord_symbol_lyrics(xml_content)
             from digiscore.omr.postprocess import fix_tenor_octave_xml
             xml_content = fix_tenor_octave_xml(xml_content)
+            from digiscore.omr.postprocess import fix_part_names_xml, merge_keyboard_staves
+            xml_content = fix_part_names_xml(xml_content)
+            if not choir:
+                xml_content = merge_keyboard_staves(xml_content)
             if choir:
                 from digiscore.omr.choir import drop_accompaniment
                 xml_content = drop_accompaniment(xml_content)
