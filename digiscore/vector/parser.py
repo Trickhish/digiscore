@@ -1121,6 +1121,18 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
                     staff.time_beats, staff.time_beat_type, staff.time_symbol = part_time.get(
                         p_idx_for_staff, (score_time_beats, score_time_beat_type, score_time_symbol))
 
+                # Stems and beams of this staff: the staff's own line spacing
+                # decides what a stem is (the page-wide median misjudges staves
+                # of another size, e.g. long chord stems on a normal staff)
+                _lo = staff.top_y - 12.0 * staff.line_spacing
+                _hi = staff.bottom_y + 12.0 * staff.line_spacing
+                _near = [
+                    d for d in drawings
+                    if d["rect"].y0 < _hi and d["rect"].y1 > _lo
+                    and staff.x_min - 40 <= (d["rect"].x0 + d["rect"].x1) / 2 <= staff.x_max + 40
+                ]
+                stems, beams = extract_stems_and_beams(_near, staff.line_spacing)
+
                 # Notes and rests belonging to this staff vertically
                 # Between staff.top_y - 30 and staff.bottom_y + 30
                 staff_notes_raw = []
