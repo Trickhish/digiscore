@@ -73,6 +73,22 @@ two parts, named from the label (Soprano/Alto, Tenor/Bass). Stem-up notes go to
 the upper part and stem-down notes to the lower one; a chord gives its top and
 bottom notes, a single note is a unison for both, and words printed once for the
 staff are copied to the lower part where it has none of its own. Staves named for one voice keep their divisi.
+
+Notes without a stem need care on a shared staff, since the stem is what says
+which voice a note is in:
+- a whole note beside stemmed notes of another pitch is a second voice, and goes
+  to the voice that still has room for it in the bar (not by its height);
+- heads a second apart are drawn side by side, so a long note (a dotted half, or
+  two half notes) set sideways against another is still two voices;
+- two stemless heads of one pitch side by side are one unison;
+- a rest in the middle of a bar of beamed notes that already fill it is the other
+  voice's rest;
+- scores that mix shared SA/TB staves with passages of four staves (or open with
+  three staves) are read as one set of parts: a voice written on a shared staff
+  here and on a staff of its own there comes out as one part.
+`examples/failed_scores/` holds scores that used to fail this way; their bars
+are checked in `tests/test_accuracy.py` (no bar over-full, no part copied into
+another where the page shows two voices).
 On the ten SA/TB CPDL scores, the worst voice of each matches the reference
 voice to 94% on average (`python tools/bench_split.py`). Scanned scores are
 split the same way on the OMR's MusicXML, keeping its ties, beams and
@@ -135,11 +151,15 @@ repeat signs and volta endings found / expected, matched by position):
 |---|---|---|---|---|
 | `examples/synthetic` (vector) | 20 | 1.000 (20 perfect) | 1.000 | 12/12 |
 | `examples/source_and_pdf` | 3 | 1.000 | 1.000 | – |
-| `examples/cpdl` | 41 | 0.899 (10 perfect) | 0.904 | 26/42 |
-| `examples/cpdl --choir` | 41 | 0.908 (11 perfect) | 0.904 | 26/42 |
+| `examples/cpdl` | 41 | 0.900 (10 perfect) | 0.904 | 26/42 |
+| `examples/cpdl --choir` | 41 | 0.909 (11 perfect) | 0.904 | 26/42 |
 | `examples/musetrainer` | 12 | 0.954 (7 perfect) | – | 17/17 |
 | `examples/synthetic --scan 130` (NoteLite, with AI) | 20 | 0.954 | 0.895 (`lyrics_all`) | 12/12 |
 | 8 CPDL choir scores as 130 DPI scans (with AI) | 8 | 0.768 | 0.753 (`lyrics_all`) | 3/6 |
+| `examples/failed_scores --split-voices` | 8 | no bar over-full except one (Jesus child, bar 23) | – | – |
+
+The scan rows were measured with NoteLite; the Audiveris 5.11 now vendored in
+`vendor/audiveris` has not been re-benchmarked on them.
 
 Several CPDL references add repeat signs that are not printed on the page, so
 the repeats score undercounts. `lyrics_all` weighs all parts by syllable count.
