@@ -17,6 +17,32 @@ BLACK_DURATIONS = {
 FLAG_LEVELS = {"8th": 1, "16th": 2, "32nd": 3, "64th": 4}
 
 
+def _stem_owned_by_neighbour(n: dict, st: "Stem", notes: List[dict], stems: List["Stem"],
+                             line_spacing: float) -> bool:
+    """
+    A neighbour head printed a space to the right at this head's own pitch,
+    whose own stem is this one, owns it: the two voices' heads of a split
+    unison are offset (the black quarter a little left, the white half a
+    little right) and the second voice's down stem starts at its own left
+    edge - inside the first head's font box, which is much wider than its
+    ink. This head must not steal that stem.
+    """
+    if st is None or abs(n["x"] - st.x) <= 0.6 * line_spacing:
+        return False  # this head itself stands at the stem
+    for m in notes:
+        if m is n or m.get("is_rest") or not m.get("bbox"):
+            continue
+        # A chord mate shares this head's x; a second sits half a space off
+        # in pitch; neither is a split unison
+        if m["x"] <= n["x"] or abs(m["y"] - n["y"]) > 0.4 * line_spacing:
+            continue
+        if abs(m["x"] - st.x) > 0.4 * line_spacing:
+            continue
+        if find_stem_for_note(m, stems, line_spacing) is st:
+            return True
+    return False
+
+
 def _flag_levels_on_stem(stem: Stem, flags: List[dict], line_spacing: float) -> int:
     """Flags are drawn with their origin on the stem's free end."""
     best = 0
@@ -88,6 +114,10 @@ def resolve_note_durations(
                 return st
             return used
         st = find_stem_for_note(n, stems, line_spacing)
+        if st is not None and _stem_owned_by_neighbour(n, st, notes, stems, line_spacing):
+            other = find_stem_for_note(n, [s for s in stems if s is not st], line_spacing)
+            if other is not None:
+                st = other
         if st is not None:
             taken[key] = st
         return st

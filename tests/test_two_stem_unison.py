@@ -64,3 +64,27 @@ def test_black_head_copy_recounts_beams():
     out = _run(notes, [_line(13.4, 28.4, 16.3), _line(9.4, 29.5, 38.8)])
     assert len(out) == 2
     assert all(n["type"] == "quarter" for n in out)
+
+
+def test_split_unison_second_head_keeps_its_own_stem():
+    # Two voices in unison printed with offset heads: the black quarter a
+    # little left, the white half a little right, so the quarter's up stem
+    # and the half's down stem nearly coincide. The font boxes are wider
+    # than the ink, so the half's down stem sits inside the quarter's box:
+    # the quarter must not steal it (Duck, Abide with me)
+    notes = [
+        _head(9.2, 28.9, "noteheadBlack"),
+        _head(17.3, 28.9, "noteheadHalf"),
+    ]
+    for n in notes:
+        n["bbox"] = (n["x"], n["y"] - 12.4, n["x"] + 8.3, n["y"] + 7.5)
+    out = _run(notes, [
+        _line(15.9, 15.3, 28.1),   # up stem of the black quarter
+        _line(17.4, 29.7, 46.3),   # down stem of the white half
+    ], sp=5.0)
+    by = {(n["glyph_name"], n["stem_dir"]) for n in out if n["stem"] is not None}
+    assert ("noteheadBlack", "up") in by
+    assert ("noteheadHalf", "down") in by
+    assert len([n for n in out if n["stem"] is not None]) == 2
+    assert all(n["type"] == ("quarter" if n["glyph_name"] == "noteheadBlack" else "half")
+               for n in out if n["stem"] is not None)
