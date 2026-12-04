@@ -335,11 +335,17 @@ def _fill_gaps(voice: List[List[dict]], ref: List[List[dict]], line_spacing: flo
 
     out: List[List[dict]] = []
     t = 0.0
-    for start, e in placed + [(ref_total, None)]:
+    for i, (start, e) in enumerate(placed + [(ref_total, None)]):
         if start > t + 1e-6:
             gap_end = start
+            # A gap the voice resumes after (or one in a voice without any
+            # printed note of its own: the passage is a unison written once)
+            # is filled from the reference voice. A gap after the voice's last
+            # printed note is no unison: the voice stops singing there.
+            last = i == len(placed)
+            interior = not placed or not last
             for rx, rt, re_ in ref_on:
-                if rt >= t - 1e-6 and rt + _dur(re_) <= gap_end + 1e-6:
+                if interior and rt >= t - 1e-6 and rt + _dur(re_) <= gap_end + 1e-6:
                     if rt > t + 1e-6:
                         out.append([_hidden_rest(rt - t, rx)])
                     out.append([dict(n, unison_copy=True, lyrics=[]) for n in re_])
