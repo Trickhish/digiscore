@@ -392,3 +392,15 @@ def test_barline_with_a_note_at_its_end_is_not_taken_for_a_stem(tmp_path):
     out = str(tmp_path / "out.musicxml")
     convert_score("examples/cpdl/Ad_te_levavi_Balbi.pdf", out, engine="vector", use_ai=False, choir=True)
     assert not [f for f in check(out).findings if f.code == "bar-count"]
+
+
+@pytest.mark.parametrize("stem", ["Abendlich_schon_rauscht_der_Wald_Hensel", "Franck-Ach_herr_mich_armen_Sünder"])
+def test_dots_of_a_font_with_a_damaged_table_are_found_as_ink(stem, tmp_path):
+    """capella subsets with a truncated hmtx cannot be measured: their dotted notes lost the dot."""
+    import glob, sys
+    sys.path.insert(0, "tools")
+    from bench_synthetic import compare
+    pdf = glob.glob(f"examples/cpdl/{stem}*.pdf")[0]
+    out = str(tmp_path / "out.musicxml")
+    convert_score(pdf, out, engine="vector", use_ai=False, choir=True)
+    assert compare(out, pdf[:-4] + ".mxl", choir=True)["notes"] >= 0.99

@@ -226,29 +226,72 @@ def _glyph_ink_x(font: str, char: str) -> Optional[Tuple[float, float]]:
                         _ink_cache[key] = (bp.bounds[0] / 1000.0, bp.bounds[2] / 1000.0)
                 elif ext in ("ttf", "otf"):
                     from fontTools.ttLib import TTFont
-                    t = TTFont(io.BytesIO(buf))
-                    cmap = t.getBestCmap() or {}
-                    name = cmap.get(ord(char))
+                    t = TTFont(io.BytesIO(buf), lazy=True)
+                    name = None
+                    # Subsets often carry only a symbol (3,0) or Mac (1,0) map: codes F0xx or xx
+                    for tbl in t["cmap"].tables:
+                        for code in (ord(char), 0xF000 + ord(char)):
+                            name = name or tbl.cmap.get(code)
                     if name:
-                        gs = t.getGlyphSet()
-                        bp = BoundsPen(gs)
-                        gs[name].draw(bp)
                         upm = t["head"].unitsPerEm
-                        if bp.bounds:
-                            _ink_cache[key] = (bp.bounds[0] / upm, bp.bounds[2] / upm)
+                        try:
+                            gs = t.getGlyphSet()
+                            bp = BoundsPen(gs)
+                            gs[name].draw(bp)
+                            bounds = bp.bounds
+                        except Exception:
+                            # A subset with a damaged hmtx: the glyph's own header has its bounds
+                            g = t["glyf"][name]
+                            bounds = (g.xMin, g.yMin, g.xMax, g.yMax) if getattr(g, "numberOfContours", 0) else None
+                        if bounds:
+                            _ink_cache[key] = (bounds[0] / upm, bounds[2] / upm)
                 return _ink_cache[key]
     except Exception:
         return None
     return None
 
 
-def _dot_ink(g: dict) -> dict:
+def _dot_ink_raster(page, g: dict) -> dict:
+    """
+    The dot of a font whose glyphs cannot be measured (a subset with a damaged table):
+    found as ink, a small round blot on the dot's own height inside the glyph's box.
+    """
+    import numpy as np
+    import cv2
+    try:
+        x0, x1 = g["bbox"][0], g["bbox"][2]
+        sz = g.get("size") or 10.0
+        clip = pymupdf.Rect(x0 - 1, g["y"] - 0.2 * sz, x1 + 1, g["y"] + 0.2 * sz)
+        pix = page.get_pixmap(dpi=300, clip=clip, colorspace=pymupdf.csGRAY)
+        ink = (np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width) < 128).astype(np.uint8)
+        n, _, stats, cent = cv2.connectedComponentsWithStats(ink)
+        sc = 300 / 72.0
+        blobs = []
+        for i in range(1, n):
+            x, y, w, h, area = stats[i]
+            wp, hp = w / sc, h / sc
+            # A dot: small (under ~0.15 em), round, solid
+            if 0.02 * sz < wp < 0.15 * sz and 0.02 * sz < hp < 0.15 * sz and 0.7 < wp / hp < 1.4 and area > 0.6 * w * h:
+                blobs.append((clip.x0 + cent[i][0] / sc, clip.y0 + cent[i][1] / sc))
+        if blobs:
+            bx, by = max(blobs)                       # the rightmost: the head's own blots lie left of it
+            out = dict(g)
+            out["x"] = bx
+            return out
+    except Exception:
+        pass
+    return g
+
+
+def _dot_ink(g: dict, page=None) -> dict:
     """
     A dot placed by its ink: some fonts (capella) draw the dot well right of
     the glyph origin, which then sits inside the notehead.
     """
     size = g.get("size") or 0.0
     ink = _glyph_ink_x(g.get("font", ""), g.get("char", "")) if size else None
+    if ink is None and page is not None and size and g.get("bbox") and g["bbox"][2] - g["bbox"][0] > 0.3 * size:
+        return _dot_ink_raster(page, g)
     if not ink or ink[0] < 0.15:
         return g
     out = dict(g)
@@ -847,7 +890,7 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
         accidentals = [g for g in glyphs if "accidental" in g["name"].lower()]
         flags = [g for g in glyphs if "flag" in g["name"].lower()]
         dots = [g for g in glyphs if "dot" in g["name"].lower() and "repeat" not in g["name"].lower()]
-        dots = [_dot_ink(g) for g in dots]
+        dots = [_dot_ink(g, page) for g in dots]
         repeat_dots = [g for g in glyphs if "repeatdot" in g["name"].lower()]
 
         page_staves = p_info["staves"]
