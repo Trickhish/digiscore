@@ -13,7 +13,7 @@ from digiscore.vector.lyrics import extract_lyrics_for_staff, extract_text_token
 from digiscore.vector.measure import create_measures_for_staff, extract_barlines_for_staff, find_endings, find_repeat_dots, _weak_barline_xs, _span_barline_xs
 from digiscore.vector.pitch import calculate_pitch_from_y
 from digiscore.vector.staff import Staff, System, detect_staves_on_page, group_staves_into_systems
-from digiscore.vector.stems import extract_stems_and_beams, find_stem_for_note
+from digiscore.vector.stems import extract_stems_and_beams, find_stem_for_note, clipped_page_drawings
 from digiscore.vector.voices import assign_voices
 
 
@@ -969,7 +969,7 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
     for page_idx in range(len(doc)):
         page = doc[page_idx]
         staves = detect_staves_on_page(page, page_idx)
-        drawings = page.get_drawings()
+        drawings = clipped_page_drawings(page)
         systems = group_staves_into_systems(staves, drawings)
         all_systems.extend(systems)
 

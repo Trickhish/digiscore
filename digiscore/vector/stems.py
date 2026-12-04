@@ -62,6 +62,140 @@ def _polygon_points(drawing) -> List[Tuple[float, float]]:
     return pts
 
 
+def _rect_dropped(r) -> bool:
+    """An intersection result to throw away: PyMuPDF calls any zero-width or
+    zero-height rectangle "empty", which would lose every stroke (stems,
+    staff lines) under the page's own clip."""
+    return r.is_infinite or r.x0 > r.x1 or r.y0 > r.y1
+
+
+def clipped_page_drawings(page) -> List[dict]:
+    """
+    The page's drawn paths, each cut down to the clip rectangle in force where
+    it is drawn. Some engravers draw a fractional (partial) secondary beam as a
+    full-width parallelogram and clip it to the beamlet stub at one stem: the
+    raw path claims the whole span while the ink shows only the stub, so a
+    dotted eighth + sixteenth would read as two sixteenths.
+    """
+    import pymupdf
+
+    out: List[dict] = []
+    clips: List[Tuple[int, object]] = []  # (nesting depth, Rect)
+    for d in page.get_drawings(extended=True):
+        dtype = d.get("type", "")
+        lvl = d.get("level", 0)
+        if dtype == "clip":
+            # A clip set at depth lvl is dead once drawing descends back to
+            # lvl; entries arrive interleaved, so drop dead ones by level
+            clips = [c for c in clips if c[0] < lvl]
+            sc = d.get("scissor")
+            if sc is not None:
+                clips.append((lvl, pymupdf.Rect(sc)))
+            continue
+        if dtype not in ("f", "fs", "s"):
+            continue
+        clips = [c for c in clips if c[0] < lvl]
+        rect = d.get("rect")
+        if rect is None:
+            continue
+        if clips:
+            for _, c in clips:
+                rect = rect & c
+            if _rect_dropped(rect):
+                continue
+            d = _clip_drawing(d, rect)
+        d["rect"] = rect
+        out.append(d)
+    return out
+
+
+def _clip_drawing(d: dict, clip) -> dict:
+    """Cuts a path's items down to an axis-aligned clip rectangle."""
+    import pymupdf
+
+    items = d.get("items", [])
+    if items and all(it[0] == "re" for it in items):
+        new = []
+        for it in items:
+            r = pymupdf.Rect(it[1]) & clip
+            if not _rect_dropped(r):
+                new.append(("re", r))
+        d["items"] = new
+        return d
+    if d.get("type") == "s":
+        new = []
+        for it in items:
+            if it[0] == "l":
+                seg = _clip_segment((it[1].x, it[1].y), (it[2].x, it[2].y), clip)
+                if seg:
+                    new.append(("l", pymupdf.Point(seg[0][0], seg[0][1]),
+                                pymupdf.Point(seg[1][0], seg[1][1])))
+            else:
+                new.append(it)
+        d["items"] = new
+        return d
+    pts = _polygon_points(d)
+    if len(pts) >= 3:
+        pts = _clip_polygon(pts, clip)
+        if len(pts) >= 3:
+            d["items"] = [
+                ("l", pymupdf.Point(pts[i][0], pts[i][1]),
+                 pymupdf.Point(pts[(i + 1) % len(pts)][0], pts[(i + 1) % len(pts)][1]))
+                for i in range(len(pts))
+            ]
+        else:
+            d["items"] = []
+    return d
+
+
+def _clip_segment(a, b, r):
+    """Liang-Barsky: the part of segment a-b inside rect r, or None."""
+    x0, y0, x1, y1 = a[0], a[1], b[0], b[1]
+    dx, dy = x1 - x0, y1 - y0
+    t0, t1 = 0.0, 1.0
+    for p, q in ((-dx, x0 - r.x0), (dx, r.x1 - x0), (-dy, y0 - r.y0), (dy, r.y1 - y0)):
+        if p == 0:
+            if q < 0:
+                return None
+        else:
+            t = q / p
+            if p < 0:
+                t0 = max(t0, t)
+            else:
+                t1 = min(t1, t)
+    if t0 > t1:
+        return None
+    return ((x0 + t0 * dx, y0 + t0 * dy), (x0 + t1 * dx, y0 + t1 * dy))
+
+
+def _clip_polygon(pts, r):
+    """Sutherland-Hodgman: a polygon clipped to rect r."""
+    def _edge(poly, inside, cross):
+        out = []
+        n = len(poly)
+        for i in range(n):
+            cur, nxt = poly[i], poly[(i + 1) % n]
+            if inside(cur):
+                out.append(cur)
+                if not inside(nxt):
+                    out.append(cross(cur, nxt))
+            elif inside(nxt):
+                out.append(cross(cur, nxt))
+                out.append(nxt)
+        return out
+
+    for inside, cross in (
+        (lambda p: p[0] >= r.x0, lambda a, b: (r.x0, a[1] + (b[1] - a[1]) * (r.x0 - a[0]) / (b[0] - a[0]))),
+        (lambda p: p[0] <= r.x1, lambda a, b: (r.x1, a[1] + (b[1] - a[1]) * (r.x1 - a[0]) / (b[0] - a[0]))),
+        (lambda p: p[1] >= r.y0, lambda a, b: (a[0] + (b[0] - a[0]) * (r.y0 - a[1]) / (b[1] - a[1]), r.y0)),
+        (lambda p: p[1] <= r.y1, lambda a, b: (a[0] + (b[0] - a[0]) * (r.y1 - a[1]) / (b[1] - a[1]), r.y1)),
+    ):
+        pts = _edge(pts, inside, cross)
+        if not pts:
+            return []
+    return pts
+
+
 def extract_stems_and_beams(drawings, line_spacing: float = 5.0) -> Tuple[List[Stem], List[Beam]]:
     """
     Stems: thin vertical strokes (or thin filled rectangles) shorter than ~8 staff spaces.
@@ -98,7 +232,8 @@ def extract_stems_and_beams(drawings, line_spacing: float = 5.0) -> Tuple[List[S
             continue
 
         pts = _polygon_points(d)
-        if len(pts) != 4:
+        # 4 = a beam; 3 or 5+ = the same beam clipped to a fractional stub
+        if not (3 <= len(pts) <= 8):
             continue
         # Thickness: vertical extent at the middle of the shape
         b = Beam(points=pts, x0=min(p[0] for p in pts), x1=max(p[0] for p in pts))
