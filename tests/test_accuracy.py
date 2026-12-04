@@ -293,7 +293,7 @@ FAILED_SCORES = {
     "Je_désire_m_approcher": (0, 4),
     "Jesus_child": (2, 12),
     "Manere_Dominus": (0, 0),
-    "Laissons_la_presence": (0, 0),
+    "Laissons_la_presence": (0, 1),
     "Prière_à_St_Michel": (0, 0),
     "Prière_de_Madame_Elisabeth": (0, 0),
     "Sais-tu_bien_ta_richesse": (0, 0),
