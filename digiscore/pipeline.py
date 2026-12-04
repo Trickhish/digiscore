@@ -308,6 +308,8 @@ def convert_score(
             xml_content = fix_tenor_octave_xml(xml_content)
             from digiscore.omr.postprocess import fix_part_names_xml, merge_keyboard_staves
             xml_content = fix_part_names_xml(xml_content)
+            from digiscore.omr.postprocess import fix_clef_misreads_xml
+            xml_content = fix_clef_misreads_xml(xml_content)
             if not choir:
                 xml_content = merge_keyboard_staves(xml_content)
             if choir:

@@ -169,3 +169,25 @@ def test_whole_bar_rest_lasts_the_bar():
            '<note><rest measure="yes"/><duration>18</duration><voice>1</voice></note></measure></part></score-partwise>')
     root = etree.fromstring(fix_measure_rests(xml).encode())
     assert root.findtext(".//note/duration") == "16"
+
+
+def test_clef_misread_for_a_stretch_is_read_again_under_the_usual_clef():
+    from lxml import etree
+    from digiscore.omr.postprocess import fix_clef_misreads_xml
+
+    def bar(n, sign, line, octave):
+        notes = "".join(f"<note><pitch><step>C</step><octave>{octave}</octave></pitch><duration>4</duration></note>" for _ in range(4))
+        attrs = f"<attributes><clef><sign>{sign}</sign><line>{line}</line></clef></attributes>" if sign else ""
+        return f'<measure number="{n}">{attrs}{notes}</measure>'
+    # a bass part: F4 clef, then three bars read under a G2 clef (notes a 12th too high), then F4 again
+    body = (bar(1, "F", 4, 3) + bar(2, None, 0, 3) + bar(3, "G", 2, 5) + bar(4, None, 0, 5) + bar(5, None, 0, 5)
+            + bar(6, "F", 4, 3) + bar(7, None, 0, 3))
+    xml = ('<?xml version="1.0"?><score-partwise><part-list><score-part id="P1"><part-name>Bass</part-name></score-part></part-list>'
+           f'<part id="P1">{body}</part></score-partwise>')
+    root = etree.fromstring(fix_clef_misreads_xml(xml).encode())
+    octs = [(m.get("number"), {o.text for o in m.iter("octave")}) for m in root.find("part").findall("measure")]
+    assert all(o == {"3"} or o == {"2"} for _, o in octs[:2] + octs[5:])
+    assert all(o <= {"2", "3"} for _, o in octs[2:5])        # the G2 stretch moved down into the bass range
+    # a part that is not a voice, or whose notes already fit, is left alone
+    fine = xml.replace("<octave>5</octave>", "<octave>3</octave>")
+    assert fix_clef_misreads_xml(fine) == fine

@@ -515,3 +515,87 @@ def merge_keyboard_staves(xml_content: str) -> str:
         return xml_content
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8",
                           doctype=root.getroottree().docinfo.doctype or None).decode("utf-8")
+
+
+_DIATONIC_REF = {"G": 4 * 7 + 4, "F": 3 * 7 + 3, "C": 4 * 7}      # G4, F3, C4: the pitch the clef marks
+_LETTERS = "CDEFGAB"
+_VOICE_MIDI = {"soprano": (57, 88), "alto": (48, 79), "tenor": (43, 74), "bass": (33, 67)}
+
+
+def _bottom_line(sign: str, line: int) -> int:
+    return _DIATONIC_REF[sign] - 2 * (line - 1)
+
+
+def fix_clef_misreads_xml(xml_content: str) -> str:
+    """
+    OMR engines misread a clef now and then (a bass staff read as a treble clef for a
+    system), and every pitch of that stretch comes out in the wrong register. A voice
+    part keeps its clef: a stretch with another clef is re-read under the part's usual
+    clef when that moves its notes from outside the voice's range into it.
+    """
+    import re as _re
+    from collections import Counter
+    try:
+        root = etree.fromstring(xml_content.encode("utf-8"))
+    except etree.XMLSyntaxError:
+        return xml_content
+    names = {sp.get("id"): (sp.findtext("part-name") or "") for sp in root.findall("part-list/score-part")}
+    steps = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+    changed = False
+    for part in root.findall("part"):
+        words = {w.lower() for w in _re.findall(r"[^\W\d_]+", names.get(part.get("id"), ""))}
+        kinds = [k for k in _VOICE_MIDI if k in words or k + "s" in words or (k == "bass" and ({"basse", "basso", "basses"} & words))
+                 or (k == "tenor" and ({"ténor", "tenore", "ténors"} & words))]
+        if len(kinds) != 1:
+            continue
+        lo, hi = _VOICE_MIDI[kinds[0]]
+        measures = part.findall("measure")
+        # The effective clef of each measure
+        cur, eff, elems = None, [], []
+        for m in measures:
+            c = m.find("attributes/clef")
+            if c is not None and c.findtext("sign") in _DIATONIC_REF and not c.findtext("clef-octave-change"):
+                cur = (c.findtext("sign"), int(c.findtext("line") or 2))
+                elems.append((len(eff), c))
+            elif c is not None:
+                cur = ("?", 0)
+            eff.append(cur)
+        counts = Counter(e for e in eff if e and e[0] != "?")
+        if not counts:
+            continue
+        dominant, n_dom = counts.most_common(1)[0]
+        if n_dom < 0.5 * len(measures) or len(counts) < 2:
+            continue
+        # Runs of measures under another clef
+        i = 0
+        while i < len(measures):
+            if eff[i] is None or eff[i] == dominant or eff[i][0] == "?":
+                i += 1
+                continue
+            j = i
+            while j + 1 < len(measures) and eff[j + 1] == eff[i]:
+                j += 1
+            delta = _bottom_line(*dominant) - _bottom_line(*eff[i])
+            notes = [n for m in measures[i:j + 1] for n in m.findall("note")
+                     if n.find("pitch") is not None]
+            def midi(n, d=0):
+                p = n.find("pitch"); idx = int(p.findtext("octave")) * 7 + _LETTERS.index(p.findtext("step")) + d
+                return 12 * (idx // 7 + 1) + steps[_LETTERS[idx % 7]] + int(float(p.findtext("alter") or 0))
+            if len(notes) >= 3:
+                before = sum(lo <= midi(n) <= hi for n in notes) / len(notes)
+                after = sum(lo <= midi(n, delta) <= hi for n in notes) / len(notes)
+                if after >= 0.8 and after > before + 0.3:
+                    for n in notes:
+                        p = n.find("pitch")
+                        idx = int(p.findtext("octave")) * 7 + _LETTERS.index(p.findtext("step")) + delta
+                        p.find("step").text = _LETTERS[idx % 7]
+                        p.find("octave").text = str(idx // 7)
+                    for k, c in elems:
+                        if i <= k <= j:
+                            c.find("sign").text, c.find("line").text = dominant[0], str(dominant[1])
+                    changed = True
+            i = j + 1
+    if not changed:
+        return xml_content
+    return etree.tostring(root, xml_declaration=True, encoding="UTF-8",
+                          doctype=root.getroottree().docinfo.doctype or None).decode("utf-8")
