@@ -185,12 +185,14 @@ repeat signs and volta endings found / expected, matched by position):
 | `examples/cpdl` | 41 | 0.900 (10 perfect) | 0.904 | 26/42 |
 | `examples/cpdl --choir` | 41 | 0.909 (11 perfect) | 0.904 | 26/42 |
 | `examples/musetrainer` | 12 | 0.954 (7 perfect) | – | 17/17 |
-| `examples/synthetic --scan 130` (NoteLite, with AI) | 20 | 0.954 | 0.895 (`lyrics_all`) | 12/12 |
-| 8 CPDL choir scores as 130 DPI scans (with AI) | 8 | 0.768 | 0.753 (`lyrics_all`) | 3/6 |
+| `examples/synthetic --scan 130` (Audiveris 5.11, with AI) | 20 | 0.956 | 0.833 (`lyrics_all`) | 12/12 |
+| 8 CPDL choir scores as 130 DPI scans (Audiveris 5.11, with AI) | 8 | 0.777 | 0.718 (`lyrics_all`) | 3/6 |
 | `examples/failed_scores --split-voices` | 8 | no bar over-full except one (Jesus child, bar 23) | – | – |
 
-The scan rows were measured with NoteLite; the Audiveris 5.11 now vendored in
-`vendor/audiveris` has not been re-benchmarked on them.
+The scan rows use the open-source Audiveris 5.11 that digiScore downloads. With
+NoteLite (a commercial build of the same engine) the same runs gave notes 0.954
+and 0.768 and lyrics 0.895 and 0.753: notes are alike, lyrics are a few points
+lower with Audiveris.
 
 Several CPDL references add repeat signs that are not printed on the page, so
 the repeats score undercounts. `lyrics_all` weighs all parts by syllable count.
