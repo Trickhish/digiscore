@@ -46,14 +46,23 @@ def _stem_dir(event: List[dict]) -> Optional[str]:
 def _shared_stem(e: List[dict], events: List[List[dict]]) -> bool:
     """
     A chord on one stem is read as both voices only when no other event of the
-    other stem direction stands at its x (then that event is the other voice).
+    other stem direction stands at its x (then that event is the other voice),
+    and only when its heads are far enough apart: notes of one voice a second
+    or third apart share a stem as an ordinary chord, voices sharing a stem
+    stand an octave or more apart.
     """
     d = _stem_dir(e)
     x = _x(e)
     other = "down" if d == "up" else "up"
     sp = abs(e[0]["bbox"][2] - e[0]["bbox"][0]) if e[0].get("bbox") else 6.0
-    return not any(
-        _stem_dir(o) == other and abs(_x(o) - x) < 1.5 * sp for o in events if o is not e)
+    if any(
+        _stem_dir(o) == other and abs(_x(o) - x) < 1.5 * sp for o in events if o is not e):
+        return False
+    if len(e) >= 2:
+        ys = sorted(n["y"] for n in e)
+        if ys[-1] - ys[0] < 2.0 * sp:
+            return False
+    return True
 
 
 def _polyphony_by_time(events: List[List[dict]], bar_len: float, ls: float) -> Optional[List[List[List[dict]]]]:
@@ -269,6 +278,21 @@ def assign_voices(notes: List[dict], line_spacing: float, staff_mid_y: float,
         return [v1]
     if not v1:
         return [v2]
+    # A down-stem voice that overfills the bar with stem-sharing chords is two
+    # voices (divisi): the upper heads of each chord and the lone notes make one,
+    # the lower heads of the chords the other, each filling the bar by itself
+    if bar_len and _total(v2) > bar_len + 1e-6 and any(len(e) >= 2 for e in v2):
+        top: List[List[dict]] = []
+        low: List[List[dict]] = []
+        for e in sorted(v2, key=_x):
+            if len(e) >= 2:
+                es = sorted(e, key=lambda n: n["y"])
+                top.append(es[:-1])
+                low.append(es[-1:])
+            else:
+                top.append(e)
+        if abs(_total(top) - bar_len) < 1e-6 and abs(_total(low) - bar_len) < 1e-6:
+            return [v1, top, low]
     return [v1, _fill_gaps(v2, v1, line_spacing), ]
 
 

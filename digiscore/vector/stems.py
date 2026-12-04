@@ -186,13 +186,22 @@ def find_stem_for_note(note: dict, stems: List[Stem], line_spacing: float) -> Op
 
 
 def count_beams_on_stem(stem: Stem, beams: List[Beam], line_spacing: float) -> int:
-    """Number of distinct beams (including partial beam hooks) touching the stem."""
+    """Number of distinct beams (including partial beam hooks) touching the stem.
+    One beam split into two polygons at a stem's own x (LilyPond draws the
+    primary beam piecewise) must count once: its parts share the edge at the
+    stem and overlap in y."""
     count = 0
     tol = 0.3 * line_spacing
+    touched: List[Tuple[float, float]] = []
     for b in beams:
         yr = b.y_range_at(stem.x)
         if yr is None:
             continue
         if yr[1] >= stem.y0 - tol and yr[0] <= stem.y1 + tol:
+            # A part of a beam already counted at this stem: same edge, same level
+            if any(abs((yr[0] + yr[1]) - (p[0] + p[1])) < 0.6 * line_spacing
+                   and max(yr[0], p[0]) <= min(yr[1], p[1]) + 0.1 * line_spacing for p in touched):
+                continue
+            touched.append(yr)
             count += 1
     return count

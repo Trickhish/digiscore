@@ -338,6 +338,86 @@ _MUSIC_TEXT_FONTS = ("opus", "maestro", "emmentaler", "lilypond", "bravura", "pe
                      "gonville", "engraver", "sonata", "jazz", "leland", "stanza", "sequoia")
 
 
+def _rest_ink_span(page, r: dict, staff) -> Optional[Tuple[float, float]]:
+    """
+    Vertical ink extent (page y) of a rest glyph: the rectangle's rows, found
+    between the staff lines its cell spans (a font whose glyphs cannot be
+    measured draws whole and half rests identically in the text layer).
+    """
+    import numpy as np
+    try:
+        sp = staff.line_spacing
+        clip = pymupdf.Rect(r["x"] - 0.3 * sp, staff.top_y - 0.4 * sp,
+                            r["x"] + 1.8 * sp, staff.bottom_y + 0.4 * sp)
+        pix = page.get_pixmap(dpi=300, clip=clip, colorspace=pymupdf.csGRAY)
+        ink = (np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width) < 128)
+        sc = 300 / 72.0
+        line_rows = [(staff.top_y + k * sp - clip.y0) * sc for k in range(5)]
+        band = [(line_rows[k], line_rows[k + 1]) for k in range(4)]
+        # Column band strictly inside the glyph: the rest body, without neighbours
+        col0 = int(pix.width * 0.35)
+        col1 = int(pix.width * 0.75)
+        rows = ink[:, col0:col1].any(axis=1)
+        # Runs of dark rows; each run's page-y extent, grown through a staff line
+        # it touches (the line's own rows are ink too)
+        runs = []
+        start = None
+        for i, dark in enumerate(rows):
+            if dark and start is None:
+                start = i
+            elif not dark and start is not None:
+                runs.append((start, i - 1))
+                start = None
+        if start is not None:
+            runs.append((start, len(rows) - 1))
+        best = None
+        for a, b in runs:
+            ya, yb = clip.y0 + a / sc, clip.y0 + b / sc
+            # Grow across a staff line the run ends against (0.15 sp each side)
+            g = 0.15 * sp
+            for ly in (staff.top_y + k * sp for k in range(5)):
+                for edge in (ya, yb):
+                    if abs(edge - ly) < g:
+                        lo, hi = min(edge, ly) - 0.4 * sp, max(edge, ly) + 0.4 * sp
+                        la, lb = int(max(0, (lo - clip.y0) * sc)), int(min(pix.height - 1, (hi - clip.y0) * sc))
+                        sub = ink[la:lb + 1, col0:col1].any(axis=1)
+                        idx = np.where(sub)[0]
+                        if len(idx):
+                            base = clip.y0 + la / sc
+                            ya = min(ya, base + idx[0] / sc)
+                            yb = max(yb, base + idx[-1] / sc)
+            # Keep the run nearest the rest's own origin
+            if best is None or abs((ya + yb) / 2 - r["y"]) < abs((best[0] + best[1]) / 2 - r["y"]):
+                best = (ya, yb)
+        return best
+    except Exception:
+        return None
+
+
+def _rest_is_half(page, r: dict, staff) -> bool:
+    """
+    A driver-letter 'm' rest prints whole or half by position: the whole rest
+    hangs from the line above the middle one, the half rest sits on the middle
+    line. The glyph cell cannot tell them apart, the printed ink can.
+    """
+    sp = staff.line_spacing
+    if not (staff.top_y - 0.5 * sp <= r["y"] <= staff.bottom_y + 0.5 * sp):
+        return False
+    span = _rest_ink_span(page, r, staff)
+    if span is None:
+        return False
+    ya, yb = span
+    # A rest rectangle is about half a space thick; a staff line the band
+    # happened to catch (no rectangle found) is not
+    if yb - ya < 0.25 * sp:
+        return False
+    mid = staff.top_y + 2 * sp
+    hang = staff.top_y + sp
+    sits = abs(yb - mid) < 0.35 * sp and ya - hang > 0.35 * sp
+    hangs = abs(ya - hang) < 0.35 * sp and mid - yb > 0.35 * sp
+    return sits and not hangs
+
+
 def _tuplet_marks(raw: Optional[dict], styled) -> List[tuple]:
     """Upright single digits 3, 5, 6, 7 in a text font: (x_centre, y_centre, n, font)."""
     out = []
@@ -1058,12 +1138,27 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
                             "grace": bool(usual_head and 0 < nh.get("size", usual_head) < 0.8 * usual_head),
                         })
 
+                # Barline xs for the whole-vs-half rest decision below: a
+                # full-measure rest stands alone in its bar
+                rest_bar_xs = [b.x for b in extract_barlines_for_staff(
+                    drawings, staff,
+                    noteheads=[n for n in staff_notes_raw if not n["is_rest"]],
+                    weak_xs=weak_xs)]
                 for r in rests:
                     if nearest_staff(r, page_staves) is not staff:
                         continue
                     # Rests of an upper or lower voice may sit well outside the staff
                     r_pad = max(15.0, 4.0 * staff.line_spacing)
                     if staff.top_y - r_pad <= r["y"] <= staff.bottom_y + r_pad and staff.x_min - 5 <= r["x"] <= staff.x_max + 5:
+                        # A driver-letter whole rest may print as a half rest:
+                        # by the ink, the rectangle sits on the middle line.
+                        # A full-measure rest stands alone in its bar: only a
+                        # rest sharing its bar with a note prints half here
+                        if r["name"] == "restWhole" and _rest_is_half(page, r, staff):
+                            lo = max((x for x in rest_bar_xs if x <= r["x"]), default=staff.x_min - 5)
+                            hi = min((x for x in rest_bar_xs if x > r["x"]), default=staff.x_max + 5)
+                            if any(not n.get("is_rest") and lo < n["x"] < hi for n in staff_notes_raw):
+                                r["name"] = "restHalf"
                         staff_notes_raw.append({
                             "is_rest": True,
                             "glyph_name": r["name"],
