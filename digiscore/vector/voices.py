@@ -104,6 +104,21 @@ def assign_voices(notes: List[dict], line_spacing: float, staff_mid_y: float,
                      and all(_x(a) <= _x(o) + 1e-6 for o in events)))
             for a in stemless for b in stemmed
         )
+    if not two_voices and bar_len and ups and downs:
+        # Stems up and stems down that each fill the bar alone (rests counted with the
+        # stems-down voice) but overfill it together are two voices, whether or not
+        # their heads stand at the same place
+        t_up = sum(_dur(e) for e in ups if not e[0].get("is_rest"))
+        t_down = sum(_dur(e) for e in downs if not e[0].get("is_rest"))
+        t_rest = sum(_dur(e) for e in events if e[0].get("is_rest"))
+        if (t_up + t_down + t_rest > bar_len + 1e-6 and t_up <= bar_len + 1e-6
+                and t_down + t_rest <= bar_len + 1e-6 and abs(t_up - (t_down + t_rest)) < 1e-6
+                and len(ups) >= 2 and len(downs) >= 2
+                # a second voice starts with the first (a bar that really holds two bars
+                # has its stem-up notes and its stem-down notes one after the other)
+                and abs(min(_x(e) for e in ups)
+                        - min(_x(e) for e in downs + [r for r in events if r[0].get("is_rest")])) < 2.5 * line_spacing):
+            two_voices = True
     if not two_voices and bar_len:
         # The notes fill the bar by themselves and the rests add more than the bar
         # holds: the rests are those of a second voice (resting for the bar)

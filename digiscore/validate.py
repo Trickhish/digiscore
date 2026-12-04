@@ -133,6 +133,7 @@ def check(src: str) -> Report:
         return rep
 
     timesig: List[tuple] = []
+    cut_time = any(t.get("symbol") == "cut" for t in root.iter("time"))
     sigs: Dict[str, List[tuple]] = {}      # per part: per measure, the sounding (midi, dur) tuples
     bar_counts: Dict[str, int] = {}
     for p in parts:
@@ -212,6 +213,15 @@ def check(src: str) -> Report:
             rep.findings.append(Finding("info", "ties", f"{tie_start} ties start, {tie_stop} end", pname))
         rep.stats[f"lyric_share:{pname}"] = lyric_notes / sung if sung else 0.0
 
+    if timesig:
+        pname, L, E, n, total = max(timesig, key=lambda t: t[3])
+        if abs(L - 2 * E) < 1e-6 and E == 4 and cut_time:
+            # Alla breve scores are often written as 2/2 with bars of two whole notes
+            # (the source's own convention): worth knowing, not wrong
+            rep.findings.append(Finding("info", "alla-breve",
+                f"bars hold {L:g} quarter lengths under a cut-time sign ({E:g}): two whole notes per bar, "
+                "as alla breve editions write them", pname))
+            timesig = []
     if timesig:
         pname, L, E, n, total = max(timesig, key=lambda t: t[3])
         rep.findings.append(Finding("error", "time-signature",

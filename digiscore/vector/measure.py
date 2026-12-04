@@ -198,6 +198,14 @@ def create_measures_for_staff(
             curr_x0 = bl.x
             start_bl = bl
             continue
+        # Likewise between a double or repeat barline and the next one: a stretch
+        # without a single note or rest, only a few spaces wide, is the signature
+        # (time, key) printed after the sign, not a bar
+        if (not meas_notes and measures and start_bl is not None and start_bl.bar_type != "regular"
+                and bl.x - curr_x0 < 6.0 * staff.line_spacing):
+            curr_x0 = bl.x
+            start_bl = bl
+            continue
 
         m = Measure(
             measure_number=meas_num,

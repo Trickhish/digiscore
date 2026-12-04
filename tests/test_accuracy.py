@@ -325,3 +325,35 @@ def test_shared_staff_bars_are_whole(stem, tmp_path):
               for a, b in zip(sig[i], sig[j]) if a == b and any(n[0] != "r" for n in a))
     max_over, max_dup = FAILED_SCORES[stem]
     assert over <= max_over and dup <= max_dup, (over, dup)
+
+
+def test_signature_zone_after_a_repeat_is_not_a_bar_and_3_4_is_inferred(tmp_path):
+    """
+    Verkaik-Absalom: a Finale font draws its 3/4 as one glyph digiScore cannot read,
+    after a double barline and a repeat sign. The zone must not become an empty bar,
+    the bass staff's two voices must stay two voices, and the 3/4 follows from the bars.
+    """
+    import sys
+    sys.path.insert(0, "tools")
+    from bench_synthetic import compare
+    out = str(tmp_path / "out.musicxml")
+    convert_score("examples/cpdl/Verkaik-Absalom.pdf", out, engine="vector", use_ai=False)
+    r = compare(out, "examples/cpdl/Verkaik-Absalom.mxl")
+    assert r["notes"] == 1.0 and r["time"] == "ok" and r["repeats"].startswith("6/6"), r
+
+
+def test_infer_signature_from_uniform_runs():
+    from digiscore.vector.timefix import fix_time_signatures
+
+    def bar(q, sig=(4, 4)):
+        return {"time_beats": sig[0], "time_beat_type": sig[1], "time_symbol": None,
+                "voices": [[[{"duration_quarters": q}]]]}
+    parts = [{"measures": [bar(4)] * 3 + [bar(3)] * 6 + [bar(2)]} for _ in range(2)]
+    assert fix_time_signatures(parts)
+    assert [(m["time_beats"], m["time_beat_type"]) for m in parts[0]["measures"]][3:] == [(3, 4)] * 7
+    # alla breve: two whole notes under a 2/2 sign stay as written
+    cut = [{"measures": [bar(8, (2, 2))] * 8} for _ in range(2)]
+    assert not fix_time_signatures(cut)
+    # a few odd bars do not make a run
+    odd = [{"measures": [bar(4), bar(3), bar(4), bar(3), bar(4), bar(4), bar(4)]}]
+    assert not fix_time_signatures(odd)

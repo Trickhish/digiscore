@@ -1149,6 +1149,10 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
                 for k in ("clef_sign", "clef_line", "clef_octave"):
                     m[k] = first.get(k) if first else ("G", 2, 0)[("clef_sign", "clef_line", "clef_octave").index(k)]
 
+    # A signature printed in an unreadable font: the bars' lengths say what it was
+    from digiscore.vector.timefix import fix_time_signatures
+    fix_time_signatures(parts)
+
     # Detect title from top text on first page
     title = ""
     composer = ""
