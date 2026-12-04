@@ -384,3 +384,11 @@ def test_tenor_on_treble_clef_sounds_an_octave_lower(stem, tmp_path):
     convert_score(pdf, out, engine="vector", use_ai=False, choir=True)
     assert "<clef-octave-change>-1</clef-octave-change>" in open(out, encoding="utf-8").read()
     assert not [f for f in check(out).findings if f.code == "out-of-range"]
+
+
+def test_barline_with_a_note_at_its_end_is_not_taken_for_a_stem(tmp_path):
+    """Ad te levavi: a barline matching the staff exactly was dropped as a stem; parts lost a bar."""
+    from digiscore.validate import check
+    out = str(tmp_path / "out.musicxml")
+    convert_score("examples/cpdl/Ad_te_levavi_Balbi.pdf", out, engine="vector", use_ai=False, choir=True)
+    assert not [f for f in check(out).findings if f.code == "bar-count"]

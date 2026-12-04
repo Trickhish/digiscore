@@ -82,7 +82,10 @@ def extract_barlines_for_staff(
         # Only keep barlines within the staff's horizontal span
         if not (staff.x_min - 5 <= x <= staff.x_max + 5):
             continue
-        if _is_note_stem(x, y0, y1, noteheads, sp):
+        # A barline matches the staff's first and last line to the point; a stem that
+        # happens to span as much does not (its length is that of a stem, ~3.5 spaces)
+        exact = abs(y0 - s_top) < 0.6 and abs(y1 - s_bot) < 0.6
+        if not exact and _is_note_stem(x, y0, y1, noteheads, sp):
             continue
         if not barlines or abs(x - barlines[-1].x) > 2.0:
             # Thin+thick pairs (double, final, repeat barlines) are one barline
