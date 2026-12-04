@@ -177,9 +177,11 @@ def find_stem_for_note(note: dict, stems: List[Stem], line_spacing: float) -> Op
         if not (hx0 - tol_x <= s.x <= hx1 + tol_x):
             continue
         dx = min(abs(s.x - hx1), abs(s.x - hx0))
-        # Prefer stems ending at the notehead
+        # Prefer stems ending at the notehead: a neighbour's stem whose end
+        # merely reaches into this head's ink must not win (its own head
+        # attaches to it far better)
         dy = min(abs(hy - s.y0), abs(hy - s.y1))
-        score = dx + 0.1 * dy
+        score = dx + dy
         if best is None or score < best_d:
             best, best_d = s, score
     return best

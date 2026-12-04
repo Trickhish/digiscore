@@ -176,6 +176,58 @@ def resolve_note_durations(
                 n["beam_levels"] = levels
                 n["type"], n["duration_quarters"] = BLACK_DURATIONS[min(levels, 4)]
 
+    # One printed head carrying two stems, one up and one down, is a unison of
+    # two voices sharing the head (a two-voice staff): both sing it, so the
+    # head is duplicated and the copy takes the other stem
+    used: set = {id(s) for s in list(taken.values()) + list(joint.values())}
+    tol_x = max(0.9, 0.2 * line_spacing)
+    dupes: List[dict] = []
+    for n in notes:
+        st = n.get("stem")
+        if n.get("is_rest") or st is None:
+            continue
+        bbox = n.get("bbox")
+        if not bbox:
+            continue
+        up = (st.y0 + st.y1) / 2 < n["y"]
+        cx = (bbox[0] + bbox[2]) / 2.0
+        for s in stems:
+            if id(s) in used:
+                continue
+            if not (bbox[0] - tol_x <= s.x <= bbox[2] + tol_x):
+                continue
+            if min(abs(n["y"] - s.y0), abs(n["y"] - s.y1)) > 0.75 * line_spacing:
+                continue
+            if s.y1 - s.y0 < 1.0 * line_spacing:
+                continue
+            # Up stems attach at the head's right edge, down stems at its left
+            s_up = (s.y0 + s.y1) / 2 < n["y"]
+            if s_up == up or (s.x > cx) != s_up:
+                continue
+            # The stem must serve this head alone: another head in reach of it
+            # would own it
+            others = [
+                m for m in notes
+                if m is not n and not m.get("is_rest") and m.get("bbox")
+                and m.get("bbox")[0] - tol_x <= s.x <= m.get("bbox")[2] + tol_x
+                and min(abs(m["y"] - s.y0), abs(m["y"] - s.y1)) <= 0.75 * line_spacing
+            ]
+            if others:
+                continue
+            used.add(id(s))
+            copy = dict(n)
+            copy["stem"] = s
+            copy["stem_dir"] = "up" if s_up else "down"
+            if n["type"] not in ("half", "whole", "breve"):
+                levels = count_beams_on_stem(s, beams, line_spacing)
+                if levels == 0:
+                    levels = _flag_levels_on_stem(s, flags, line_spacing)
+                copy["beam_levels"] = levels
+                copy["type"], copy["duration_quarters"] = BLACK_DURATIONS[min(levels, 4)]
+            dupes.append(copy)
+            break
+    notes.extend(dupes)
+
     for n in notes:
         dot_count = sum(1 for d in dots if n in owner.get(id(d), ()))
         dot_count = min(dot_count, 2)
