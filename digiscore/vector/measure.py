@@ -74,12 +74,36 @@ def _weak_barline_xs(drawings: List[dict], staves: List[Staff], sp: float) -> se
     return {x for x, c in cnt.items() if c >= 2}
 
 
+def _span_barline_xs(drawings: List[dict], staves: List[Staff]) -> set:
+    """
+    X positions of barlines drawn only between the staves of a system (some
+    LilyPond layouts print the barlines as connectors in the inter-staff gaps
+    and nothing across the staves themselves): a vertical stroke reaching from
+    one staff's bottom line to the next staff's top line. A stem cannot: it
+    starts at a notehead, not at the staff's edge, and no stem spans a gap.
+    """
+    import collections
+    cnt: collections.Counter = collections.Counter()
+    for up, low in zip(staves, staves[1:]):
+        seen = set()
+        for d in drawings:
+            for it in d["items"]:
+                if it[0] == "l" and abs(it[1].x - it[2].x) < 0.3:
+                    y0, y1 = sorted((it[1].y, it[2].y))
+                    if abs(y0 - up.bottom_y) < 1.5 and abs(y1 - low.top_y) < 1.5:
+                        seen.add(round(it[1].x, 1))
+        for x in seen:
+            cnt[x] += 1
+    return set(cnt)
+
+
 def extract_barlines_for_staff(
     drawings: List[dict],
     staff: Staff,
     repeat_dots: Optional[List[dict]] = None,
     noteheads: Optional[List[dict]] = None,
     weak_xs: Optional[set] = None,
+    span_xs: Optional[set] = None,
 ) -> List[Barline]:
     """
     Extracts all vertical barlines spanning this staff.
@@ -132,6 +156,13 @@ def extract_barlines_for_staff(
                 barlines[-1].bar_type = "double"
                 continue
             barlines.append(Barline(x=x, y0=y0, y1=y1))
+
+    # Barlines drawn only between the staves (span bars): the staff itself
+    # carries none, so they cannot be confused with a stem on it
+    for x in sorted(span_xs or []):
+        if staff.x_min - 5 <= x <= staff.x_max + 5 and not any(abs(x - b.x) <= 2.0 for b in barlines):
+            barlines.append(Barline(x=x, y0=s_top, y1=s_bot))
+    barlines.sort(key=lambda b: b.x)
 
     # Check for repeat dots near barlines
     if repeat_dots:

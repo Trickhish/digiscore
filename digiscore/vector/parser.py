@@ -10,7 +10,7 @@ from digiscore.vector.ties import find_arcs, mark_ties
 from digiscore.smufl import detect_capella_aliases, detect_named_fonts, glyph_trace, detect_mscore_flavour, get_glyph_name, is_clef, is_notehead, is_rest
 from digiscore.vector.duration import resolve_note_durations
 from digiscore.vector.lyrics import extract_lyrics_for_staff, extract_text_tokens, match_syllables_to_notes, styled_tokens
-from digiscore.vector.measure import create_measures_for_staff, extract_barlines_for_staff, find_endings, find_repeat_dots, _weak_barline_xs
+from digiscore.vector.measure import create_measures_for_staff, extract_barlines_for_staff, find_endings, find_repeat_dots, _weak_barline_xs, _span_barline_xs
 from digiscore.vector.pitch import calculate_pitch_from_y
 from digiscore.vector.staff import Staff, System, detect_staves_on_page, group_staves_into_systems
 from digiscore.vector.stems import extract_stems_and_beams, find_stem_for_note
@@ -1019,6 +1019,7 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
                 bxs = [b.x for b in extract_barlines_for_staff(drawings, top_staff)]
                 sys_endings = find_endings(page, drawings, words, top_staff, barline_xs=bxs)
             weak_xs = _weak_barline_xs(drawings, sys.staves, top_staff.line_spacing) if sys.staves else set()
+            span_xs = _span_barline_xs(drawings, sys.staves) if len(sys.staves) >= 2 else set()
             for s_idx, staff in enumerate(sys.staves):
                 p_idx_for_staff = staff.part_idx
                 info = part_info.setdefault(p_idx_for_staff, {"labels": [], "braced": 0, "staves": 0})
@@ -1216,7 +1217,7 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
                 # Extract barlines and create measures
                 # Repeat dots seen as ink beside each barline (any font)
                 bare = extract_barlines_for_staff(drawings, staff, noteheads=[
-                    n for n in staff_notes_raw if not n["is_rest"]])
+                    n for n in staff_notes_raw if not n["is_rest"]], span_xs=span_xs)
                 symbol_boxes = [tuple(g["bbox"]) for g in glyphs
                                 if g.get("bbox") and not g["name"].lower().startswith(("repeat", "augmentation"))
                                 and staff.top_y - 2 <= g["y"] <= staff.bottom_y + 6
@@ -1230,6 +1231,7 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
                         {"x": h["x"], "y": h["y"], "bbox": h["bbox"]} for h in noteheads
                         if staff.top_y - 12 * staff.line_spacing <= h["y"] <= staff.bottom_y + 12 * staff.line_spacing],
                     weak_xs=weak_xs,
+                    span_xs=span_xs,
                 )
                 measures = create_measures_for_staff(staff, barlines, staff_notes_raw)
 
