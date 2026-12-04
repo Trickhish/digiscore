@@ -79,7 +79,7 @@ def extract_stems_and_beams(drawings, line_spacing: float = 5.0) -> Tuple[List[S
         # Stroked vertical line
         if "s" in dtype and len(items) == 1 and items[0][0] == "l":
             p1, p2 = items[0][1], items[0][2]
-            if abs(p1.x - p2.x) < 0.3 and 0.3 * sp <= abs(p1.y - p2.y) <= 8.0 * sp:
+            if abs(p1.x - p2.x) < 0.3 and 0.3 * sp <= abs(p1.y - p2.y) <= 8.5 * sp:
                 stems.append(Stem(x=(p1.x + p2.x) / 2, y0=min(p1.y, p2.y), y1=max(p1.y, p2.y)))
             elif abs(p2.x - p1.x) >= 0.8 * sp and abs(p2.y - p1.y) < abs(p2.x - p1.x):
                 if p1.x > p2.x:
