@@ -292,7 +292,7 @@ FAILED_SCORES = {
     # score: (bars too long allowed, identical part-bars allowed)
     "Je_désire_m_approcher": (2, 5),
     "Jesus_child": (4, 12),
-    "Manere_Dominus": (0, 4),
+    "Manere_Dominus": (0, 0),
     "Prière_à_St_Michel": (2, 1),
     "Prière_de_Madame_Elisabeth": (2, 1),
     "Sais-tu_bien_ta_richesse": (2, 1),

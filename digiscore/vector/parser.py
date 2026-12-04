@@ -487,19 +487,22 @@ def _align_staves(sig: List[tuple], full: List[tuple]) -> List[int]:
     def best(i, j, prev):
         # (score, -gaps, choice list) for staves i.. mapped to template j..
         if i == n:
-            return (0.0, 0, ())
+            return (0.0, 0, 0, ())
         if m - j < n - i:
-            return (-1e9, 0, ())
+            return (-1e9, 0, 0, ())
         out = None
         for k in range(j, m - (n - i) + 1):
-            sc, gp, ch = best(i + 1, k + 1, k)
+            sc, _t, gp, ch = best(i + 1, k + 1, k)
             gap = 0 if prev < 0 or k == prev + 1 else 1
-            cand = (sc + score(sig[i], full[k]), gp - gap, (k,) + ch)
-            if out is None or cand[:2] > out[:2]:
+            # Equal otherwise: the top staff of a system is the top part's (a
+            # shared SA / TB layout after a three-staff first system)
+            top = 0 if i or k == 0 else 1
+            cand = (sc + score(sig[i], full[k]), -top, gp - gap, (k,) + ch)
+            if out is None or cand[:3] > out[:3]:
                 out = cand
         return out
 
-    return list(best(0, 0, -1)[2])
+    return list(best(0, 0, -1)[3])
 
 
 def _merge_split_systems(page_data: List[dict]) -> None:

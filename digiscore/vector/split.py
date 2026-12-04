@@ -210,7 +210,18 @@ def split_voices(score: dict) -> dict:
     for i, p in enumerate(parts):
         sung = part_kind(p) == "voice" or (part_kind(p) == "unknown" and _lyric_share(p) >= 0.05)
         own = order[i] if len(parts) == 4 else None
+        if (len(parts) == 3 and i == 0 and not _label_voices(parts[1])
+                and re.fullmatch(r"(Voice|Part) \d+", parts[1].get("name", ""))
+                and any(not m.get("own_staff") for q in parts for m in q.get("measures", []))):
+            own = "Soprano"
         pair = split_part(p, own) if sung else None
+        # The part after a shared SA staff, still unnamed: the altos' own staff
+        # (a first system with three staves, then two shared ones)
+        if (not pair and i > 0 and out and out[-1].get("name") == "Alto" and sung
+                and re.fullmatch(r"(Voice|Part) \d+", p.get("name", ""))
+                and parts[i - 1].get("name") != "Alto" and len(parts) == 3
+                and not _label_voices(p)):
+            p = dict(p, name="Alto")
         out.extend(pair if pair else [dict(p)])
     out = _merge_same_voice(out)
     if len(out) == len(parts) and all(a is b or a == b for a, b in zip(out, parts)):
