@@ -290,12 +290,12 @@ def test_repeats_and_endings(folder, stem, marks, tmp_path):
 
 FAILED_SCORES = {
     # score: (bars too long allowed, identical part-bars allowed)
-    "Je_désire_m_approcher": (2, 5),
+    "Je_désire_m_approcher": (0, 4),
     "Jesus_child": (4, 12),
     "Manere_Dominus": (0, 0),
-    "Prière_à_St_Michel": (2, 1),
-    "Prière_de_Madame_Elisabeth": (2, 1),
-    "Sais-tu_bien_ta_richesse": (2, 1),
+    "Prière_à_St_Michel": (0, 0),
+    "Prière_de_Madame_Elisabeth": (0, 0),
+    "Sais-tu_bien_ta_richesse": (0, 0),
 }
 
 

@@ -70,6 +70,10 @@ def assign_voices(notes: List[dict], line_spacing: float, staff_mid_y: float,
     downs = [e for e in events if _stem_dir(e) == "down"]
     two_voices = any(
         abs(min(n["x"] for n in u) - min(n["x"] for n in d)) < 1.5 * line_spacing
+        # heads a second apart are set side by side: long notes of opposite stems
+        or (abs(min(n["x"] for n in u) - min(n["x"] for n in d)) < 2.8 * line_spacing
+            and _dur(u) >= 2.0 and _dur(d) >= 2.0
+            and abs(u[0]["y"] - d[0]["y"]) < 0.8 * line_spacing)
         for u in ups for d in downs
     )
     if not two_voices:
@@ -80,8 +84,11 @@ def assign_voices(notes: List[dict], line_spacing: float, staff_mid_y: float,
                     and _dur(e) >= 4.0 - 1e-6]
         stemmed = [e for e in events if _stem_dir(e) in ("up", "down")]
         two_voices = any(
-            abs(_x(a) - _x(b)) < 1.5 * line_spacing
-            and 0.4 * line_spacing < abs(a[0]["y"] - b[0]["y"]) < 7.0 * line_spacing
+            # (heads a second apart are set side by side: up to a head width and more)
+            0.4 * line_spacing < abs(a[0]["y"] - b[0]["y"]) < 7.0 * line_spacing
+            and (abs(_x(a) - _x(b)) < 1.5 * line_spacing
+                 or (abs(_x(a) - _x(b)) < 2.8 * line_spacing and abs(a[0]["y"] - b[0]["y"]) < 0.8 * line_spacing
+                     and all(_x(a) <= _x(o) + 1e-6 for o in events)))
             for a in stemless for b in stemmed
         )
     if not two_voices and bar_len:
