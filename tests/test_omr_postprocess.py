@@ -159,3 +159,13 @@ def test_two_keyboard_parts_become_one_part_of_two_staves():
     assert m.findtext("attributes/staves") == "2"
     assert [c.get("number") for c in m.findall("attributes/clef")] == ["1", "2"]
     assert [(e.tag, e.findtext("staff")) for e in m if e.tag in ("note", "backup")] == [("note", "1"), ("backup", None), ("note", "2")]
+
+
+def test_whole_bar_rest_lasts_the_bar():
+    from lxml import etree
+    from digiscore.omr.postprocess import fix_measure_rests
+    xml = ('<?xml version="1.0"?><score-partwise><part-list><score-part id="P1"><part-name>S</part-name></score-part></part-list>'
+           '<part id="P1"><measure number="1"><attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>'
+           '<note><rest measure="yes"/><duration>18</duration><voice>1</voice></note></measure></part></score-partwise>')
+    root = etree.fromstring(fix_measure_rests(xml).encode())
+    assert root.findtext(".//note/duration") == "16"

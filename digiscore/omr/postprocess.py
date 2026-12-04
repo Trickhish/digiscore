@@ -193,6 +193,14 @@ def fix_measure_rests(xml_content: str) -> str:
             notes = m.findall("note")
             for n in notes:
                 d = n.find("duration")
+                # A whole-bar rest lasts the bar: the engine sometimes sizes it from a
+                # staff whose bar it mismeasured (a piano's, say)
+                r0 = n.find("rest")
+                if (d is not None and r0 is not None and r0.get("measure") == "yes" and n.find("grace") is None
+                        and (d.text or "").strip().isdigit() and int(d.text) != int(bar)
+                        and sum(1 for x in notes if x.find("chord") is None) == 1):
+                    d.text = str(int(bar))
+                    changed = True
                 if d is not None and (d.text or "0").strip() in ("0", ""):
                     r = n.find("rest")
                     if r is not None and n.find("grace") is None:
