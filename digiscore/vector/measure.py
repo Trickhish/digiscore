@@ -30,17 +30,48 @@ class Measure:
     is_pickup: bool = False
 
 
-def _is_note_stem(x: float, y0: float, y1: float, noteheads: List[dict], sp: float) -> bool:
-    """A vertical line with a notehead touching one of its ends is a stem, not a barline."""
+def _is_note_stem(x: float, y0: float, y1: float, noteheads: List[dict], sp: float,
+                  edge_ok: bool = True) -> bool:
+    """A vertical line with a notehead touching one of its ends is a stem, not a barline;
+    a line that runs through a head's ink inside its own span is one too (a long stem
+    read from a beamed pair). A line that also matches the staff's own height
+    (edge_ok False) counts a head only when the line runs through its ink: a
+    barline standing beside a note has no head's edge within reach."""
     for h in noteheads:
         bbox = h.get("bbox")
         if not bbox:
             continue
-        if min(abs(x - bbox[0]), abs(x - bbox[2])) > max(0.9, 0.2 * sp):
+        tol = max(0.9, 0.2 * sp)
+        near_x = edge_ok and min(abs(x - bbox[0]), abs(x - bbox[2])) <= tol
+        inside_x = bbox[0] <= x <= bbox[2]
+        if not (near_x or inside_x):
             continue
         if abs(h["y"] - y0) < 0.8 * sp or abs(h["y"] - y1) < 0.8 * sp:
             return True
+        if inside_x and y0 - 0.2 * sp < h["y"] < y1 + 0.2 * sp:
+            return True
     return False
+
+
+def _weak_barline_xs(drawings: List[dict], staves: List[Staff], sp: float) -> set:
+    """
+    X positions where at least two staves of a system carry a short vertical
+    crossing the staff's middle: a barline some drivers draw short of the staff.
+    """
+    from collections import Counter
+    cnt: Counter = Counter()
+    for st in staves:
+        mid = (st.top_y + st.bottom_y) / 2
+        seen = set()
+        for d in drawings:
+            for item in d["items"]:
+                if item[0] == "l" and abs(item[1].x - item[2].x) < 0.3:
+                    y0, y1 = sorted((item[1].y, item[2].y))
+                    if y0 <= mid <= y1 and y1 - y0 >= 1.2 * sp:
+                        seen.add(round(item[1].x, 1))
+        for x in seen:
+            cnt[x] += 1
+    return {x for x, c in cnt.items() if c >= 2}
 
 
 def extract_barlines_for_staff(
@@ -48,6 +79,7 @@ def extract_barlines_for_staff(
     staff: Staff,
     repeat_dots: Optional[List[dict]] = None,
     noteheads: Optional[List[dict]] = None,
+    weak_xs: Optional[set] = None,
 ) -> List[Barline]:
     """
     Extracts all vertical barlines spanning this staff.
@@ -55,6 +87,7 @@ def extract_barlines_for_staff(
     s_top = staff.top_y
     s_bot = staff.bottom_y
     sp = staff.line_spacing
+    mid = (s_top + s_bot) / 2
     noteheads = noteheads or []
     candidates = []
 
@@ -64,8 +97,14 @@ def extract_barlines_for_staff(
                 p1, p2 = item[1], item[2]
                 if abs(p1.x - p2.x) < 0.3:
                     y0, y1 = min(p1.y, p2.y), max(p1.y, p2.y)
-                    # Must reach both top and bottom lines within 1 pt tolerance
+                    # Must reach both top and bottom lines within 1 pt tolerance;
+                    # a short line corroborated on the other staves counts too,
+                    # but only when it is long enough to be half of a barline
+                    # (a flag or beam fragment is much shorter)
                     if y0 <= s_top + 1.0 and y1 >= s_bot - 1.0:
+                        candidates.append((p1.x, y0, y1))
+                    elif (weak_xs and round(p1.x, 1) in weak_xs and y0 <= mid <= y1
+                          and y1 - y0 >= 1.5 * sp):
                         candidates.append((p1.x, y0, y1))
             elif item[0] == "re":
                 r = item[1]
@@ -85,7 +124,7 @@ def extract_barlines_for_staff(
         # A barline matches the staff's first and last line to the point; a stem that
         # happens to span as much does not (its length is that of a stem, ~3.5 spaces)
         exact = abs(y0 - s_top) < 0.6 and abs(y1 - s_bot) < 0.6
-        if not exact and _is_note_stem(x, y0, y1, noteheads, sp):
+        if _is_note_stem(x, y0, y1, noteheads, sp, edge_ok=not exact):
             continue
         if not barlines or abs(x - barlines[-1].x) > 2.0:
             # Thin+thick pairs (double, final, repeat barlines) are one barline

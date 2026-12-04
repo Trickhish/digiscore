@@ -126,10 +126,16 @@ def assign_voices(notes: List[dict], line_spacing: float, staff_mid_y: float,
         stemless = [e for e in events if _stem_dir(e) is None and not e[0].get("is_rest")
                     and _dur(e) >= 4.0 - 1e-6]
         stemmed = [e for e in events if _stem_dir(e) in ("up", "down")]
+
+        def _ink_overlaps(a: List[dict], b: List[dict]) -> bool:
+            ab, bb = a[0].get("bbox"), b[0].get("bbox")
+            return bool(ab and bb and bb[0] < ab[2] - 0.3 and ab[0] < bb[2] - 0.3)
+
         two_voices = any(
             # (heads a second apart are set side by side: up to a head width and more)
             0.4 * line_spacing < abs(a[0]["y"] - b[0]["y"]) < 7.0 * line_spacing
             and (abs(_x(a) - _x(b)) < 1.5 * line_spacing
+                 or _ink_overlaps(a, b)
                  or (abs(_x(a) - _x(b)) < 2.8 * line_spacing and abs(a[0]["y"] - b[0]["y"]) < 0.8 * line_spacing
                      and all(_x(a) <= _x(o) + 1e-6 for o in events)))
             for a in stemless for b in stemmed
@@ -240,6 +246,25 @@ def assign_voices(notes: List[dict], line_spacing: float, staff_mid_y: float,
                 dst.sort(key=_x)
     _move_clashing(v1, v2)
     _move_clashing(v2, v1)
+
+    # A rest standing before both voices' first notes is printed once for both
+    # (both voices rest). When dropping it from its voice would leave the two
+    # voices with equal totals, both voices carry it.
+    import copy as _copy
+
+    def _share_rest(src: List[List[dict]], dst: List[List[dict]]) -> None:
+        for e in list(src):
+            if not e[0].get("is_rest"):
+                continue
+            if any(abs(_x(o) - _x(e)) < tol for o in dst):
+                continue
+            if abs((_total(src) - _dur(e)) - _total(dst)) > 1e-6:
+                continue
+            dst.append([dict(n) for n in e])
+            dst.sort(key=_x)
+            return
+    _share_rest(v1, v2)
+    _share_rest(v2, v1)
     if not v2:
         return [v1]
     if not v1:

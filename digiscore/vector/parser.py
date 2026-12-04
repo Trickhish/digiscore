@@ -10,7 +10,7 @@ from digiscore.vector.ties import find_arcs, mark_ties
 from digiscore.smufl import detect_capella_aliases, detect_named_fonts, glyph_trace, detect_mscore_flavour, get_glyph_name, is_clef, is_notehead, is_rest
 from digiscore.vector.duration import resolve_note_durations
 from digiscore.vector.lyrics import extract_lyrics_for_staff, extract_text_tokens, match_syllables_to_notes, styled_tokens
-from digiscore.vector.measure import create_measures_for_staff, extract_barlines_for_staff, find_endings, find_repeat_dots
+from digiscore.vector.measure import create_measures_for_staff, extract_barlines_for_staff, find_endings, find_repeat_dots, _weak_barline_xs
 from digiscore.vector.pitch import calculate_pitch_from_y
 from digiscore.vector.staff import Staff, System, detect_staves_on_page, group_staves_into_systems
 from digiscore.vector.stems import extract_stems_and_beams, find_stem_for_note
@@ -334,8 +334,12 @@ def _resolve_grace(notes: List[dict], sp: float) -> None:
 _TUPLET_NORMAL = {3: 2, 5: 4, 6: 4, 7: 4}
 
 
+_MUSIC_TEXT_FONTS = ("opus", "maestro", "emmentaler", "lilypond", "bravura", "petaluma",
+                     "gonville", "engraver", "sonata", "jazz", "leland", "stanza", "sequoia")
+
+
 def _tuplet_marks(raw: Optional[dict], styled) -> List[tuple]:
-    """Upright single digits 3, 5, 6, 7 in a text font: (x_centre, y_centre, n)."""
+    """Upright single digits 3, 5, 6, 7 in a text font: (x_centre, y_centre, n, font)."""
     out = []
     if not raw:
         return out
@@ -346,7 +350,7 @@ def _tuplet_marks(raw: Optional[dict], styled) -> List[tuple]:
                 if t not in ("3", "5", "6", "7"):
                     continue
                 x0, y0, x1, y1 = span["bbox"]
-                out.append(((x0 + x1) / 2, (y0 + y1) / 2, int(t)))
+                out.append(((x0 + x1) / 2, (y0 + y1) / 2, int(t), span.get("font", "")))
     return out
 
 
@@ -384,11 +388,12 @@ def _apply_tuplets(staff: Staff, notes: List[dict], marks: List[tuple], beams, d
     sp = staff.line_spacing
     heads = [n for n in notes if not n.get("is_rest") and n.get("stem") is not None and not n.get("grace")]
     events = [n for n in notes if not n.get("grace")]
-    for mx, my, num in marks:
+    for mx, my, num, font in marks:
         if not (staff.x_min <= mx <= staff.x_max):
             continue
         if not (staff.top_y - 9 * sp <= my <= staff.bottom_y + 9 * sp):
             continue
+        music_font = any(f in (font or "").lower() for f in _MUSIC_TEXT_FONTS)
         br = _bracket_span(mx, my, drawings, sp)
         if br is not None:
             group = [n for n in events if br[0] - 1.5 * sp <= n["x"] <= br[1] + 0.5 * sp
@@ -413,6 +418,29 @@ def _apply_tuplets(staff: Staff, notes: List[dict], marks: List[tuple], beams, d
             if d < 3 * sp and (best is None or d < best[0]):
                 best = (d, b)
         if best is None:
+            # No bracket, no beam: the number stands over flagged (unbeamed)
+            # stems whose near end hangs within a few spaces of it. Only a
+            # digit set in a music text font counts (a text font here is
+            # fingering or a measure number). The group's
+            # x extent then takes in the events of both voices, as a bracket would.
+            if not music_font:
+                continue
+            near = [n for n in heads
+                    if abs(n["stem"].x - mx) <= 4.0 * sp
+                    and min(abs(my - n["stem"].y0), abs(my - n["stem"].y1)) <= 3.5 * sp]
+            if not near:
+                continue
+            x0 = min(n["stem"].x for n in near)
+            x1 = max(n["stem"].x for n in near)
+            group = [n for n in events if x0 - 1.5 * sp <= n["x"] <= x1 + 0.5 * sp
+                     and nearest_staff(n, [staff]) is staff]
+            n_on = len({round(n["x"], 1) for n in group})
+            if 2 <= n_on <= 2 * num:
+                normal = _TUPLET_NORMAL[num]
+                for n in group:
+                    if not n.get("tuplet"):
+                        n["tuplet"] = (num, normal)
+                        n["duration_quarters"] *= normal / num
             continue
         b = best[1]
         group = [n for n in heads if b.x0 - 1 <= n["stem"].x <= b.x1 + 1
@@ -663,14 +691,20 @@ def _assign_parts(page_data: List[dict]) -> None:
         return  # keyboard staves: one instrument whose clefs change freely
     if all(len(sg) == width for sg in sigs):
         # Same staff count but other parts (a soloist's staff replacing one),
-        # unless a courtesy clef at the end of the previous system announces
-        # a clef change of the same part
+        # unless every difference between the systems is only an octave marker
+        # (a clef change of the same part) or a courtesy clef at the end of the
+        # previous system announces one
         for k in range(1, len(systems)):
             (prev, pg), (cur, _) = systems[k - 1], systems[k]
             for j, (a, b) in enumerate(zip(sigs[k - 1], sigs[k])):
-                if a[:2] != b[:2] and not _courtesy_clef(prev.staves[j], pg):
-                    full = _union_template(sigs)
-                    break
+                if a[:2] == b[:2]:
+                    continue
+                if _courtesy_clef(prev.staves[j], pg):
+                    continue
+                if a[0] == b[0] and abs(a[2] - b[2]) < 0.15 * max(a[2], b[2]):
+                    continue  # only the octave marker moved: a clef change of the same part
+                full = _union_template(sigs)
+                break
             else:
                 continue
             break
@@ -904,6 +938,7 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
                 top_staff = sys.staves[0]
                 bxs = [b.x for b in extract_barlines_for_staff(drawings, top_staff)]
                 sys_endings = find_endings(page, drawings, words, top_staff, barline_xs=bxs)
+            weak_xs = _weak_barline_xs(drawings, sys.staves, top_staff.line_spacing) if sys.staves else set()
             for s_idx, staff in enumerate(sys.staves):
                 p_idx_for_staff = staff.part_idx
                 info = part_info.setdefault(p_idx_for_staff, {"labels": [], "braced": 0, "staves": 0})
@@ -1013,6 +1048,7 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
                     if _head_staff(nh, page_staves, noteheads, stems) is not staff:
                         continue
                     if staff.top_y - 25 <= nh["y"] <= staff.bottom_y + 25 and staff.x_min - 5 <= nh["x"] <= staff.x_max + 5:
+                        bb = nh.get("bbox")
                         staff_notes_raw.append({
                             "is_rest": False,
                             "glyph_name": nh["name"],
@@ -1098,6 +1134,7 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
                     noteheads=[n for n in staff_notes_raw if not n["is_rest"]] + [
                         {"x": h["x"], "y": h["y"], "bbox": h["bbox"]} for h in noteheads
                         if staff.top_y - 12 * staff.line_spacing <= h["y"] <= staff.bottom_y + 12 * staff.line_spacing],
+                    weak_xs=weak_xs,
                 )
                 measures = create_measures_for_staff(staff, barlines, staff_notes_raw)
 
@@ -1233,8 +1270,9 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
                     m[k] = first.get(k) if first else ("G", 2, 0)[("clef_sign", "clef_line", "clef_octave").index(k)]
 
     # A signature printed in an unreadable font: the bars' lengths say what it was
-    from digiscore.vector.timefix import fix_time_signatures
+    from digiscore.vector.timefix import fix_time_signatures, fix_long_bars
     fix_time_signatures(parts)
+    fix_long_bars(parts)
 
     # Detect title from top text on first page
     title = ""
