@@ -56,6 +56,36 @@ def _shared_stem(e: List[dict], events: List[List[dict]]) -> bool:
         _stem_dir(o) == other and abs(_x(o) - x) < 1.5 * sp for o in events if o is not e)
 
 
+def _polyphony_by_time(events: List[List[dict]], bar_len: float, ls: float) -> Optional[List[List[List[dict]]]]:
+    """
+    Two voices read from timing alone (stems all one way, say): the bar opens with
+    two events side by side, each next event continues the voice that is free
+    first, and the voices both come out exactly one bar long. None otherwise.
+    """
+    evs = sorted(events, key=_x)
+    clusters: List[List[List[dict]]] = []
+    for e in evs:
+        if clusters and abs(_x(e) - _x(clusters[-1][0])) < 2.0 * ls:
+            clusters[-1].append(e)
+        else:
+            clusters.append([e])
+    if len(clusters[0]) != 2 or any(len(c) > 2 for c in clusters):
+        return None
+    ends = [0.0, 0.0]
+    voices: List[List[List[dict]]] = [[], []]
+    for c in clusters:
+        order = sorted(c, key=lambda e: -_dur(e))           # the longer event takes the earlier-free voice
+        free = sorted((0, 1), key=lambda k: (ends[k], k))
+        for e, k in zip(order, free):
+            voices[k].append(e)
+            ends[k] += _dur(e)
+    if abs(ends[0] - bar_len) > 1e-6 or abs(ends[1] - bar_len) > 1e-6:
+        return None
+    # The voice that starts with the longer event first (the order bar readers expect)
+    voices.sort(key=lambda v: -_dur(v[0]))
+    return voices
+
+
 def assign_voices(notes: List[dict], line_spacing: float, staff_mid_y: float,
                   bar_len: Optional[float] = None) -> List[List[List[dict]]]:
     """
@@ -144,6 +174,12 @@ def assign_voices(notes: List[dict], line_spacing: float, staff_mid_y: float,
             if missing > 1e-6:
                 rests = rests + [[_hidden_rest(missing, _x(rests[-1]) + 1.0)]]
             return [sung, rests]
+    if not two_voices and bar_len:
+        total = sum(_dur(e) for e in events)
+        if total > bar_len + 1e-6:
+            res = _polyphony_by_time(events, bar_len, line_spacing)
+            if res:
+                return res
     if not two_voices:
         return [events]
 

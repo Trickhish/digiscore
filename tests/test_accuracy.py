@@ -357,3 +357,18 @@ def test_infer_signature_from_uniform_runs():
     # a few odd bars do not make a run
     odd = [{"measures": [bar(4), bar(3), bar(4), bar(3), bar(4), bar(4), bar(4)]}]
     assert not fix_time_signatures(odd)
+
+
+def test_two_voices_read_from_timing_when_all_stems_point_one_way():
+    from digiscore.vector.voices import assign_voices
+
+    def n(x, dur, rest=False):
+        return [{"x": x, "y": 100.0, "duration_quarters": dur, "is_rest": rest, "stem_dir": None if rest else "down",
+                 "bbox": [x, 98, x + 5, 103]}]
+    # a held note and a rest start together; the other voice moves on under the held note
+    bar = [n(10, 2.0), n(10, 0.25, True), n(19, 0.75), n(45, 1.0), n(80, 2.0), n(80, 0.25, True), n(89, 0.75), n(115, 1.0)]
+    flat = [e[0] for e in bar]
+    voices = assign_voices(flat, 4.4, 150.0, bar_len=4.0)
+    assert len(voices) == 2
+    assert [sum(e[0]["duration_quarters"] for e in v) for v in voices] == [4.0, 4.0]
+    assert [e[0]["duration_quarters"] for e in voices[0]] == [2.0, 2.0]
