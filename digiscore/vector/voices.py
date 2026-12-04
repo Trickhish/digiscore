@@ -56,7 +56,8 @@ def _shared_stem(e: List[dict], events: List[List[dict]]) -> bool:
         _stem_dir(o) == other and abs(_x(o) - x) < 1.5 * sp for o in events if o is not e)
 
 
-def assign_voices(notes: List[dict], line_spacing: float, staff_mid_y: float) -> List[List[List[dict]]]:
+def assign_voices(notes: List[dict], line_spacing: float, staff_mid_y: float,
+                  bar_len: Optional[float] = None) -> List[List[List[dict]]]:
     """
     Returns a list of voices, each a list of events (an event is a list of notes,
     more than one note meaning a chord).
@@ -72,10 +73,48 @@ def assign_voices(notes: List[dict], line_spacing: float, staff_mid_y: float) ->
         for u in ups for d in downs
     )
     if not two_voices:
+        # A whole note (no stem) standing with a stemmed note of another pitch is
+        # a second voice: notes of one chord share their stem. Only one stem
+        # direction is then drawn (the whole note's voice has no stem to show).
+        stemless = [e for e in events if _stem_dir(e) is None and not e[0].get("is_rest")
+                    and _dur(e) >= 4.0 - 1e-6]
+        stemmed = [e for e in events if _stem_dir(e) in ("up", "down")]
+        two_voices = any(
+            abs(_x(a) - _x(b)) < 1.5 * line_spacing
+            and 0.4 * line_spacing < abs(a[0]["y"] - b[0]["y"]) < 7.0 * line_spacing
+            for a in stemless for b in stemmed
+        )
+    if not two_voices and bar_len:
+        # The notes fill the bar by themselves and the rests add more than the bar
+        # holds: the rests are those of a second voice (resting for the bar)
+        rests = [e for e in events if e[0].get("is_rest")]
+        sung = [e for e in events if not e[0].get("is_rest")]
+        def span(evs):
+            # Events starting together (heads of one chord) last once
+            total, last_x = 0.0, None
+            for e in sorted(evs, key=_x):
+                if last_x is not None and abs(_x(e) - last_x) < tol:
+                    continue
+                total += _dur(e)
+                last_x = _x(e)
+            return total
+        # (a rest with notes on both sides of it: one at the edge of the bar is
+        # simply the next beat, whatever the bar's length turns out to be)
+        if sung:
+            lo_x, hi_x = min(_x(e) for e in sung), max(_x(e) for e in sung)
+            rests = [r for r in rests if lo_x + tol < _x(r) < hi_x - tol]
+        if rests and sung and span(sung) <= bar_len + 1e-6 and span(events) > bar_len + 1e-6 \
+                and span(sung) >= bar_len - 1e-6:
+            missing = bar_len - sum(_dur(e) for e in rests)
+            if missing > 1e-6:
+                rests = rests + [[_hidden_rest(missing, _x(rests[-1]) + 1.0)]]
+            return [sung, rests]
+    if not two_voices:
         return [events]
 
     v1: List[List[dict]] = []
     v2: List[List[dict]] = []
+    pending: List[List[dict]] = []
     for e in events:
         d = _stem_dir(e)
         if d in ("up", "down") and len(e) >= 2 and _shared_stem(e, events):
@@ -93,16 +132,30 @@ def assign_voices(notes: List[dict], line_spacing: float, staff_mid_y: float) ->
             if e[0].get("is_rest"):
                 (v1 if e[0]["y"] < staff_mid_y else v2).append(e)
                 continue
-            hi = [n for n in e if n["y"] <= staff_mid_y]
-            lo = [n for n in e if n["y"] > staff_mid_y]
             if len(e) >= 2:
                 e_sorted = sorted(e, key=lambda n: n["y"])
                 v1.append(e_sorted[: len(e_sorted) // 2] or e_sorted[:1])
                 v2.append(e_sorted[len(e_sorted) // 2:])
-            elif hi:
-                v1.append(hi)
             else:
-                v2.append(lo)
+                pending.append(e)
+    # A single stemless note (a whole note) has no stem to say which voice it is.
+    # The voices must each fill the bar: it goes to the voice that still has room
+    # for it, and only when both have room does its height decide.
+    def _total(v):
+        return sum(_dur(e) for e in v)
+    ref_len = max(_total(v1), _total(v2))
+    for e in sorted(pending, key=_x):
+        d = _dur(e)
+        fits1 = _total(v1) + d <= ref_len + 1e-6
+        fits2 = _total(v2) + d <= ref_len + 1e-6
+        if fits1 != fits2:
+            (v1 if fits1 else v2).append(e)
+        elif e[0]["y"] <= staff_mid_y:
+            v1.append(e)
+        else:
+            v2.append(e)
+        v1.sort(key=_x)
+        v2.sort(key=_x)
     # A rest at the same x as a note of the voice it was put in belongs to the
     # other voice (rests of the lower voice are sometimes drawn high, and so on)
     def _move_clashing(src, dst):

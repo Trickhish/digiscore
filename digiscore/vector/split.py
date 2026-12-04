@@ -128,7 +128,11 @@ def _split_measure(m: dict) -> Tuple[List[List[dict]], List[List[dict]]]:
     voices = [v for v in m.get("voices") or [] if v]
     if not voices:
         return [], []
-    if len(voices) >= 2 and any(_sounding(n) for e in voices[1] for n in e):
+    # A second voice that sings, or that rests in print (a rest drawn for it): it is
+    # a voice of its own. Only gaps filled in as unisons are not.
+    printed_rest = any(n.get("is_rest") and not n.get("hidden") and not n.get("unison_copy")
+                       for e in (voices[1] if len(voices) >= 2 else []) for n in e)
+    if len(voices) >= 2 and (printed_rest or any(_sounding(n) for e in voices[1] for n in e)):
         up = [copy.deepcopy(e) for e in voices[0]]
         low = [copy.deepcopy([dict(n, lyrics=n.get("lyrics", []) if not n.get("unison_copy") else [])
                               for n in e]) for e in voices[1]]
@@ -157,7 +161,12 @@ def _copy_words(up: List[List[dict]], low: List[List[dict]]) -> None:
         t += _dur(e)
 
 
-def split_part(part: dict) -> Optional[Tuple[dict, dict]]:
+def split_part(part: dict, own_voice: Optional[str] = None) -> Optional[Tuple[dict, dict]]:
+    """
+    own_voice: the voice this part's staff carries where the score gives every
+    voice a staff of its own (a passage of four staves in a score of shared SA/TB
+    staves); those bars are not split.
+    """
     if not _is_two_voice(part):
         return None
     first = next((m for m in part.get("measures", []) if m.get("clef_sign")), {})
@@ -172,6 +181,16 @@ def split_part(part: dict) -> Optional[Tuple[dict, dict]]:
                  for e in v for n in e if _sounding(n) and not n.get("unison_copy")]
     shared = _lyric_share(part) > 0 and sum(1 for n in low_notes if n.get("lyrics")) <= 0.2 * max(1, len(low_notes))
     for m in part.get("measures", []):
+        if own_voice in names and m.get("own_staff") and not m.get("filled"):
+            # The staff carries this voice alone: the other part rests here
+            length = _bar_length(m)
+            mine = {k: v for k, v in m.items() if k != "notes"}
+            other = {k: v for k, v in m.items() if k not in ("voices", "notes")}
+            other["voices"] = [[[_rest(length, True)]]]
+            mu, ml = (mine, other) if own_voice == names[0] else (other, mine)
+            upper["measures"].append(mu)
+            lower["measures"].append(ml)
+            continue
         up, low = _split_measure(m)
         if shared:
             _copy_words(up, low)
@@ -187,14 +206,41 @@ def split_voices(score: dict) -> dict:
     """One part per voice for the sung staves that carry two voices."""
     parts = score.get("parts", [])
     out = []
-    for p in parts:
+    order = ["Soprano", "Alto", "Tenor", "Bass"]
+    for i, p in enumerate(parts):
         sung = part_kind(p) == "voice" or (part_kind(p) == "unknown" and _lyric_share(p) >= 0.05)
-        pair = split_part(p) if sung else None
+        own = order[i] if len(parts) == 4 else None
+        pair = split_part(p, own) if sung else None
         out.extend(pair if pair else [dict(p)])
-    if len(out) == len(parts):
+    out = _merge_same_voice(out)
+    if len(out) == len(parts) and all(a is b or a == b for a, b in zip(out, parts)):
         return score
     for i, p in enumerate(out):
         p["part_id"] = f"P{i + 1}"
     res = dict(score)
     res["parts"] = out
     return res
+
+
+def _has_sound(m: dict) -> bool:
+    return any(_sounding(n) for v in m.get("voices") or [] for e in v for n in e)
+
+
+def _merge_same_voice(parts: List[dict]) -> List[dict]:
+    """
+    A voice written on a shared staff in some systems and on a staff of its own
+    in others comes out as two parts of one name: fold them into one, bar by bar
+    (the one that sings in the bar; the other rests there).
+    """
+    out: List[dict] = []
+    by_name: dict = {}
+    for p in parts:
+        first = by_name.get(p.get("name"))
+        if first is None or len(first["measures"]) != len(p["measures"]) or not p.get("name"):
+            by_name[p.get("name")] = p
+            out.append(p)
+            continue
+        merged = [mb if not _has_sound(ma) and _has_sound(mb) else ma
+                  for ma, mb in zip(first["measures"], p["measures"])]
+        first["measures"] = merged
+    return out

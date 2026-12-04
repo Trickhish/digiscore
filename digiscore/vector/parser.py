@@ -1087,11 +1087,15 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
                         "clef_line": staff.clef_line,
                         "clef_octave": staff.clef_octave,
                         "notes": m.notes,
+                        # Every part has a staff of its own in this system (scores
+                        # that mix shared SA/TB staves with four-staff passages)
+                        "own_staff": len(sys.staves) >= part_count,
                     }
                     _settle_grace(m.notes, cur_beats * 4.0 / cur_beat_type, staff.line_spacing,
                                   (staff.top_y + staff.bottom_y) / 2)
                     voices = assign_voices(
-                        m.notes, staff.line_spacing, (staff.top_y + staff.bottom_y) / 2
+                        m.notes, staff.line_spacing, (staff.top_y + staff.bottom_y) / 2,
+                        bar_len=cur_beats * 4.0 / cur_beat_type,
                     )
                     m_dict["voices"] = [
                         [[_note_out(n, v_idx + 1) for n in ev] for ev in events]

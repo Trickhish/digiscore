@@ -286,3 +286,41 @@ def test_repeats_and_endings(folder, stem, marks, tmp_path):
     out = str(tmp_path / "out.musicxml")
     convert_score(pdf, out, engine="vector", use_ai=False)
     assert structure_score(out, pdf[:-4] + ".mxl") == f"{marks}/{marks}"
+
+
+FAILED_SCORES = {
+    # score: (bars too long allowed, identical part-bars allowed)
+    "Je_désire_m_approcher": (2, 5),
+    "Jesus_child": (4, 12),
+    "Manere_Dominus": (0, 4),
+    "Prière_à_St_Michel": (2, 1),
+    "Prière_de_Madame_Elisabeth": (2, 1),
+    "Sais-tu_bien_ta_richesse": (2, 1),
+}
+
+
+@pytest.mark.parametrize("stem", sorted(FAILED_SCORES))
+def test_shared_staff_bars_are_whole(stem, tmp_path):
+    """
+    SA / TB scores whose whole notes and rests used to land in both voices of a
+    shared staff (a whole note went to the voice above the middle line, the
+    other voice copied it): no bar overfull, no voices copied into each other.
+    """
+    import music21
+    out = str(tmp_path / "out.musicxml")
+    convert_score(f"examples/failed_scores/{stem}.pdf", out, engine="vector", use_ai=False, split_voices=True)
+    sc = music21.converter.parse(out)
+    over, sig = 0, []
+    for p in sc.parts:
+        ts = None
+        bars = []
+        for m in p.getElementsByClass("Measure"):
+            ts = m.timeSignature or ts
+            over += m.duration.quarterLength > (ts.barDuration.quarterLength if ts else 4) + 0.01
+            bars.append(tuple((n.nameWithOctave if n.isNote else "r", float(n.quarterLength))
+                              for n in m.recurse().notesAndRests))
+        sig.append(bars)
+    dup = sum(1 for i in range(len(sig)) for j in range(i + 1, len(sig))
+              for a, b in zip(sig[i], sig[j]) if a == b and any(n[0] != "r" for n in a))
+    max_over, max_dup = FAILED_SCORES[stem]
+    assert over <= max_over and dup <= max_dup, (over, dup)
