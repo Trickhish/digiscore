@@ -85,7 +85,7 @@ def assign_voices(notes: List[dict], line_spacing: float, staff_mid_y: float,
         abs(min(n["x"] for n in u) - min(n["x"] for n in d)) < 1.5 * line_spacing
         # heads a second apart are set side by side: long notes of opposite stems
         or (abs(min(n["x"] for n in u) - min(n["x"] for n in d)) < 2.8 * line_spacing
-            and _dur(u) >= 2.0 and _dur(d) >= 2.0
+            and (min(_dur(u), _dur(d)) >= 2.0 or max(_dur(u), _dur(d)) >= 3.0)
             and abs(u[0]["y"] - d[0]["y"]) < 0.8 * line_spacing)
         for u in ups for d in downs
     )
