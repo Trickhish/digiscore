@@ -109,3 +109,26 @@ def test_drop_invalid_sheets(tmp_path):
         assert "sheet#2/sheet#2.xml" not in z.namelist()
         assert 'number="2"' not in z.read("book.xml").decode()
     assert not _drop_invalid_sheets(str(p))
+
+
+def test_tenor_on_a_plain_treble_clef_is_an_octave_lower():
+    from digiscore.omr.postprocess import fix_tenor_octave_xml
+
+    def part(pid, octave):
+        notes = "".join(f"<note><pitch><step>C</step><octave>{octave}</octave></pitch><duration>4</duration></note>" for _ in range(10))
+        return (f'<part id="{pid}"><measure number="1"><attributes><clef><sign>G</sign><line>2</line></clef></attributes>'
+                f"{notes}</measure></part>")
+    xml = ('<?xml version="1.0"?><score-partwise><part-list>'
+           '<score-part id="P1"><part-name>Soprano</part-name></score-part>'
+           '<score-part id="P2"><part-name>Tenor</part-name></score-part></part-list>'
+           + part("P1", 5) + part("P2", 5) + "</score-partwise>")
+    out = fix_tenor_octave_xml(xml)
+    from lxml import etree
+    root = etree.fromstring(out.encode())
+    sop, ten = root.findall("part")
+    assert {o.text for o in sop.iter("octave")} == {"5"}
+    assert {o.text for o in ten.iter("octave")} == {"4"}
+    assert ten.findtext(".//clef/clef-octave-change") == "-1" and sop.find(".//clef/clef-octave-change") is None
+    # a tenor already written low is left alone
+    low = xml.replace("<octave>5</octave>", "<octave>3</octave>")
+    assert fix_tenor_octave_xml(low) == low

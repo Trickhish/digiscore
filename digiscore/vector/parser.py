@@ -641,6 +641,46 @@ def _assign_parts(page_data: List[dict]) -> None:
             st.part_idx = k
 
 
+_STEP_PC = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+
+
+def _fix_tenor_octave(parts: List[dict]) -> None:
+    """
+    Tenors are written on a treble clef and sung an octave lower: editions print a
+    plain treble clef, or one with a small 8 that is not read. A part that is the
+    tenor's (by its label, or the third part of four) on a treble clef with pitches
+    well above a tenor's reach gets the clef "treble, 8 below" and its notes an octave down.
+    """
+    from digiscore.vector.split import _label_voices
+    for k, part in enumerate(parts):
+        labels = _label_voices(part)
+        is_tenor = labels == ["Tenor"] or (not labels and len(parts) == 4 and k == 2)
+        if not is_tenor:
+            continue
+        ms = [m for m in part["measures"] if not m.get("filled")]
+        if not ms or any(m.get("clef_sign") != "G" or m.get("clef_octave") for m in ms):
+            continue
+        pitches = []
+        for m in ms:
+            for v in m.get("voices") or []:
+                for e in v:
+                    for n in e:
+                        if not n.get("is_rest") and n.get("octave") is not None and n.get("step") in _STEP_PC:
+                            pitches.append(12 * (int(n["octave"]) + 1) + _STEP_PC[n["step"]])
+        if len(pitches) < 8 or sum(pitches) / len(pitches) < 66:
+            continue
+        for m in part["measures"]:
+            if m.get("clef_sign") == "G":
+                m["clef_octave"] = -1
+            seen = set()
+            for group in (m.get("notes") or [], *[e for v in m.get("voices") or [] for e in v]):
+                for n in group:
+                    if id(n) in seen or n.get("is_rest") or n.get("octave") is None:
+                        continue
+                    seen.add(id(n))
+                    n["octave"] = int(n["octave"]) - 1
+
+
 def _fill_absent_parts(parts, counters, next_sys, state) -> None:
     """
     Called before each system (and once at the end): the parts the previous
@@ -1179,6 +1219,8 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
         info = part_info.get(k, {})
         part["labels"] = [x for x in info.get("labels", []) if x]
         part["braced"] = info.get("braced", 0) / max(1, info.get("staves", 1))
+
+    _fix_tenor_octave(parts)
 
     return {
         "title": title,

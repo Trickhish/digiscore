@@ -362,3 +362,42 @@ def drop_prose_directions(xml_content: str) -> str:
         return xml_content
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8",
                           doctype=root.getroottree().docinfo.doctype or None).decode("utf-8")
+
+
+def fix_tenor_octave_xml(xml_content: str) -> str:
+    """
+    A part named Tenor on a plain treble clef with pitches far above a tenor's reach is
+    sung an octave lower (the tenor clef is a treble clef "8 below", often printed
+    plain): give it the clef-octave-change -1 and take its notes an octave down.
+    """
+    import re as _re
+    try:
+        root = etree.fromstring(xml_content.encode("utf-8"))
+    except etree.XMLSyntaxError:
+        return xml_content
+    names = {sp.get("id"): (sp.findtext("part-name") or "") for sp in root.findall("part-list/score-part")}
+    steps = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+    changed = False
+    for part in root.findall("part"):
+        words = {w.lower() for w in _re.findall(r"[^\W\d_]+", names.get(part.get("id"), ""))}
+        if not ({"tenor", "tenors", "ténor", "ténors", "tenore"} & words) or {"bass", "basse", "basso", "bas"} & words:
+            continue
+        clefs = part.findall(".//clef")
+        if not clefs or any(c.findtext("sign") != "G" or c.findtext("clef-octave-change") for c in clefs):
+            continue
+        pitches = [12 * (int(p.findtext("octave")) + 1) + steps[p.findtext("step")] + int(float(p.findtext("alter") or 0))
+                   for p in part.iter("pitch") if p.findtext("step") in steps and p.findtext("octave")]
+        if len(pitches) < 8 or sum(pitches) / len(pitches) < 66:
+            continue
+        for c in clefs:
+            co = etree.SubElement(c, "clef-octave-change")
+            co.text = "-1"
+        for p in part.iter("pitch"):
+            o = p.find("octave")
+            if o is not None:
+                o.text = str(int(o.text) - 1)
+        changed = True
+    if not changed:
+        return xml_content
+    return etree.tostring(root, xml_declaration=True, encoding="UTF-8",
+                          doctype=root.getroottree().docinfo.doctype or None).decode("utf-8")

@@ -372,3 +372,15 @@ def test_two_voices_read_from_timing_when_all_stems_point_one_way():
     assert len(voices) == 2
     assert [sum(e[0]["duration_quarters"] for e in v) for v in voices] == [4.0, 4.0]
     assert [e[0]["duration_quarters"] for e in voices[0]] == [2.0, 2.0]
+
+
+@pytest.mark.parametrize("stem", ["Lassus_A_ce_matin", "Ad_Dominum_Scarlatti", "Franck-Ach_herr_mich_armen_Sünder", "Ad_te_levavi_Witt"])
+def test_tenor_on_treble_clef_sounds_an_octave_lower(stem, tmp_path):
+    """The references mark these tenors 'treble, 8 below'; the PDFs print a plain treble clef."""
+    from digiscore.validate import check
+    import glob
+    out = str(tmp_path / "out.musicxml")
+    pdf = glob.glob(f"examples/cpdl/{stem}*.pdf")[0]
+    convert_score(pdf, out, engine="vector", use_ai=False, choir=True)
+    assert "<clef-octave-change>-1</clef-octave-change>" in open(out, encoding="utf-8").read()
+    assert not [f for f in check(out).findings if f.code == "out-of-range"]

@@ -84,6 +84,12 @@ the upper part and stem-down notes to the lower one; a chord gives its top and
 bottom notes, a single note is a unison for both, and words printed once for the
 staff are copied to the lower part where it has none of its own. Staves named for one voice keep their divisi.
 
+Tenor parts written on a plain treble clef are sung an octave lower, as the
+convention has it: a part labelled Tenor (or the third of four) on a treble clef
+with pitches well above a tenor's reach is written with the clef "treble, 8 below"
+and its notes an octave down, so playback puts it where it is sung (vector scores
+and scans alike).
+
 Notes without a stem need care on a shared staff, since the stem is what says
 which voice a note is in:
 - a whole note beside stemmed notes of another pitch is a second voice, and goes

@@ -304,6 +304,8 @@ def convert_score(
                                                    drop_prose_directions)
             xml_content = drop_prose_directions(dedupe_ties(fix_measure_rests(xml_content)))
             xml_content = drop_chord_symbol_lyrics(xml_content)
+            from digiscore.omr.postprocess import fix_tenor_octave_xml
+            xml_content = fix_tenor_octave_xml(xml_content)
             if choir:
                 from digiscore.omr.choir import drop_accompaniment
                 xml_content = drop_accompaniment(xml_content)
