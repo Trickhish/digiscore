@@ -64,6 +64,19 @@ def assign_voices(notes: List[dict], line_spacing: float, staff_mid_y: float,
     """
     tol = 0.6 * line_spacing
     events = _group_events(notes, tol)
+    # A unison of two voices on a stemless note is drawn as two heads side by side:
+    # one event (the second head repeats the first)
+    keep: List[List[dict]] = []
+    for e in events:
+        dup = len(e) == 1 and e[0].get("stem") is None and not e[0].get("is_rest") and any(
+            len(o) == 1 and o[0].get("stem") is None and not o[0].get("is_rest")
+            and abs(o[0]["y"] - e[0]["y"]) < 0.3 * line_spacing
+            and 0 < e[0]["x"] - o[0]["x"] < 2.5 * line_spacing
+            and o[0].get("duration_quarters") == e[0].get("duration_quarters")
+            for o in keep)
+        if not dup:
+            keep.append(e)
+    events = keep
 
     # Detect two-voice writing: an up-stem and a down-stem event at the same x
     ups = [e for e in events if _stem_dir(e) == "up"]
