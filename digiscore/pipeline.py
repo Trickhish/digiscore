@@ -108,6 +108,13 @@ def _same_bar_length(a: str, b: str) -> bool:
     return Fraction(na, da) == Fraction(nb, db)
 
 
+def _xml_time(xml_content: str) -> Optional[str]:
+    """The first time signature of the XML, as 'beats/beat-type'."""
+    import re
+    m = re.search(r"<beats>(\d+)</beats>\s*<beat-type>(\d+)</beat-type>", xml_content)
+    return f"{m.group(1)}/{m.group(2)}" if m else None
+
+
 last_report = None  # digiscore.validate.Report of the last conversion
 
 
@@ -240,6 +247,28 @@ def convert_score(
                         xml_content = read_musicxml_from_file(tmp_mxl)
                 except Exception as e:
                     warnings.warn(f"Time signature injection skipped: {e}")
+            # The engine did print a meter, but the bars hold more than it allows
+            # (it read 4/4 for a 3/2, say) and no header could be read from the
+            # image: the length most bars already fill is the real meter, and the
+            # rhythm must be built on it. Only longer bars count: shorter ones
+            # are pickups and partial bars, not a misread meter.
+            if os.path.isfile(tmp_book) and _has_time(xml_content):
+                try:
+                    from digiscore.omr.inject_time import guess_time_from_durations, inject_time_into_omr
+                    guess = guess_time_from_durations(xml_content)
+                    engine_ts = _xml_time(xml_content)
+                    longer = guess and engine_ts and not _same_bar_length(guess, engine_ts)
+                    if longer:
+                        from fractions import Fraction
+                        (gn, gd), (en, ed) = (map(int, s.split("/")) for s in (guess, engine_ts))
+                        longer = Fraction(gn, gd) > Fraction(en, ed)
+                    if longer:
+                        print(f"[*] OMR read {engine_ts} but most bars hold {guess}; redoing rhythm")
+                        if inject_time_into_omr(tmp_book, guess):
+                            run_notelite_omr(tmp_book, output_path=tmp_mxl, keep_book=tmp_book)
+                            xml_content = read_musicxml_from_file(tmp_mxl)
+                except Exception as e:
+                    warnings.warn(f"Time signature length check skipped: {e}")
             # Time signatures later in the piece: check each one the engine read
             if os.path.isfile(tmp_book):
                 try:
