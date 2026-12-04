@@ -153,6 +153,15 @@ def build_musicxml(
             if voices is None:
                 voices = [[[n] for n in m.get("notes", [])]]
             voices = [v for v in voices if v]
+            # A voice that stops before the bar ends needs no trailing hidden
+            # rests: the silence is implicit. A voice of hidden rests alone
+            # keeps them: the writer needs it to time the other voices.
+            trimmed = []
+            for v in voices:
+                last = max((i for i, e in enumerate(v)
+                            if not all(n.get("hidden") for n in e)), default=None)
+                trimmed.append(v if last is None else v[:last + 1])
+            voices = trimmed
 
             for v_idx, events in enumerate(voices):
                 if v_idx > 0:
