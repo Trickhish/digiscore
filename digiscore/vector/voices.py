@@ -43,28 +43,6 @@ def _stem_dir(event: List[dict]) -> Optional[str]:
     return event[0].get("stem_dir")
 
 
-def _shared_stem(e: List[dict], events: List[List[dict]]) -> bool:
-    """
-    A chord on one stem is read as both voices only when no other event of the
-    other stem direction stands at its x (then that event is the other voice),
-    and only when its heads are far enough apart: notes of one voice a second
-    or third apart share a stem as an ordinary chord, voices sharing a stem
-    stand an octave or more apart.
-    """
-    d = _stem_dir(e)
-    x = _x(e)
-    other = "down" if d == "up" else "up"
-    sp = abs(e[0]["bbox"][2] - e[0]["bbox"][0]) if e[0].get("bbox") else 6.0
-    if any(
-        _stem_dir(o) == other and abs(_x(o) - x) < 1.5 * sp for o in events if o is not e):
-        return False
-    if len(e) >= 2:
-        ys = sorted(n["y"] for n in e)
-        if ys[-1] - ys[0] < 2.0 * sp:
-            return False
-    return True
-
-
 def _polyphony_by_time(events: List[List[dict]], bar_len: float, ls: float) -> Optional[List[List[List[dict]]]]:
     """
     Two voices read from timing alone (stems all one way, say): the bar opens with
@@ -203,13 +181,11 @@ def assign_voices(notes: List[dict], line_spacing: float, staff_mid_y: float,
     pending: List[List[dict]] = []
     for e in events:
         d = _stem_dir(e)
-        if d in ("up", "down") and len(e) >= 2 and _shared_stem(e, events):
-            # Both voices sharing one stem: top note(s) to voice 1, bottom to voice 2
-            e_sorted = sorted(e, key=lambda n: n["y"])
-            half = len(e_sorted) // 2
-            v1.append(e_sorted[:half])
-            v2.append(e_sorted[half:])
-        elif d == "up":
+        # A chord stays whole with the voice its stem belongs to: a wide chord
+        # (an octave and more) on one stem is one voice's harmony, not two
+        # voices sharing the noteheads - a real divisi shows up as a voice that
+        # overfills the bar, and is split further down
+        if d == "up":
             v1.append(e)
         elif d == "down":
             v2.append(e)

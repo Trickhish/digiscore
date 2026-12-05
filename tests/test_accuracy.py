@@ -374,6 +374,32 @@ def test_two_voices_read_from_timing_when_all_stems_point_one_way():
     assert [e[0]["duration_quarters"] for e in voices[0]] == [2.0, 2.0]
 
 
+def test_wide_chord_on_one_stem_stays_whole_in_its_voice():
+    """Morera continuo/organ style: a chord an eleventh wide drawn on ONE down
+    stem is one voice's harmony. Its top head must not be stolen into the
+    up-stem voice - the up voice just rests while the chord sounds."""
+    from digiscore.vector.voices import assign_voices
+
+    def n(x, y, dur, stem, sd):
+        return {"x": x, "y": y, "duration_quarters": dur, "is_rest": False,
+                "stem": stem, "stem_dir": sd, "bbox": [x, y - 2, x + 5, y + 2]}
+    s1, s2, s3, s4, s5 = (object() for _ in range(5))
+    bar = [
+        n(10.0, 113.4, 1.0, s1, "up"),     # voice 1: E4 quarter
+        n(10.0, 123.4, 1.0, s2, "down"),   # voice 2: A3 quarter (unison stack)
+        n(40.0, 108.4, 2.0, s3, "up"),     # voice 1: A4 half
+        n(40.0, 113.4, 1.0, s4, "down"),   # voice 2: chord E4 + A2 ...
+        n(40.0, 140.9, 1.0, s4, "down"),   # ... on one down stem, a 4th-octave wide
+        n(70.0, 133.4, 2.0, s5, "down"),   # voice 2: D3 half
+    ]
+    voices = assign_voices([dict(x) for x in bar], 4.4, 150.0, bar_len=4.0)
+    assert len(voices) == 2
+    down = voices[1]
+    chords = [e for e in down if len(e) == 2]
+    assert len(chords) == 1 and sorted(h["y"] for h in chords[0]) == [113.4, 140.9]
+    assert sum(e[0]["duration_quarters"] for e in down) == 4.0
+
+
 @pytest.mark.parametrize("stem", ["Lassus_A_ce_matin", "Ad_Dominum_Scarlatti", "Franck-Ach_herr_mich_armen_Sünder", "Ad_te_levavi_Witt"])
 def test_tenor_on_treble_clef_sounds_an_octave_lower(stem, tmp_path):
     """The references mark these tenors 'treble, 8 below'; the PDFs print a plain treble clef."""
