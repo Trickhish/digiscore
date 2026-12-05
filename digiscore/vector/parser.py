@@ -531,7 +531,11 @@ def _apply_tuplets(staff: Staff, notes: List[dict], marks: List[tuple], beams, d
             continue
         # Chords count once: the tuplet's notes are its distinct stems
         n_stems = len({round(n["stem"].x, 1) for n in group})
-        if n_stems < 2 or n_stems > num:
+        # A bracketless number marks one beam group: a 5 is a quintuplet of
+        # five stems, a 3 of three. A fingering digit under the beam must not
+        # rescale a group of a different count (a "5" fingering under four
+        # eighths made the bar underfull)
+        if n_stems != num:
             continue
         normal = _TUPLET_NORMAL[num]
         for n in group:
@@ -797,6 +801,30 @@ def _in_brace(staff: Staff, glyphs: List[dict]) -> bool:
         if y0 - sp <= staff.top_y and staff.bottom_y <= y1 + sp:
             return True
     return False
+
+
+def _clef_from_glyph(g, staff, glyphs) -> tuple:
+    """(sign, line, octave) of a clef glyph on this staff."""
+    c_name = g["name"]
+    if "fClef" in c_name:
+        return ("F", 4, 0)
+    if c_name.startswith("cClef"):
+        # The clef's centre marks its line (alto: 3, tenor: 4)
+        # (the glyph origin, not the box centre: some fonts, such as
+        # MuseScore's, have a box taller than the glyph)
+        line = int(round((staff.bottom_y - g["y"]) / staff.line_spacing)) + 1
+        return ("C", min(5, max(1, line)), 0)
+    if "gClef8vb" in c_name:
+        return ("G", 2, -1)
+    # Separate small "8" drawn under the clef (Sibelius tenor clef)
+    if any(
+        g2["name"] == "clef8"
+        and abs(g2["x"] - g["x"]) < 4 * staff.line_spacing
+        and staff.bottom_y < g2["y"] < staff.bottom_y + 5 * staff.line_spacing
+        for g2 in glyphs
+    ):
+        return ("G", 2, -1)
+    return ("G", 2, 0)
 
 
 def _courtesy_clef(staff: Staff, glyphs: List[dict]) -> bool:
@@ -1126,35 +1154,8 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
                 if staff_clefs:
                     c_name = staff_clefs[0]["name"]
                     clef_x = staff_clefs[0]["x"]
-                    if "fClef" in c_name:
-                        staff.clef_sign = "F"
-                        staff.clef_line = 4
-                        staff.clef_octave = 0
-                    elif c_name.startswith("cClef"):
-                        # The clef's centre marks its line (alto: 3, tenor: 4)
-                        # (the glyph origin, not the box centre: some fonts, such as
-                        # MuseScore's, have a box taller than the glyph)
-                        cy = staff_clefs[0]["y"]
-                        line = int(round((staff.bottom_y - cy) / staff.line_spacing)) + 1
-                        staff.clef_sign = "C"
-                        staff.clef_line = min(5, max(1, line))
-                        staff.clef_octave = 0
-                    elif "gClef8vb" in c_name:
-                        staff.clef_sign = "G"
-                        staff.clef_line = 2
-                        staff.clef_octave = -1
-                    else:
-                        staff.clef_sign = "G"
-                        staff.clef_line = 2
-                        staff.clef_octave = 0
-                        # Separate small "8" drawn under the clef (Sibelius tenor clef)
-                        if any(
-                            g["name"] == "clef8"
-                            and abs(g["x"] - clef_x) < 4 * staff.line_spacing
-                            and staff.bottom_y < g["y"] < staff.bottom_y + 5 * staff.line_spacing
-                            for g in glyphs
-                        ):
-                            staff.clef_octave = -1
+                    staff.clef_sign, staff.clef_line, staff.clef_octave = _clef_from_glyph(
+                        staff_clefs[0], staff, glyphs)
 
                 # Detect key signature and time signature in staff header
                 h_glyphs = [
@@ -1221,6 +1222,25 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
                 ]
                 stems, beams = extract_stems_and_beams(_near, staff.line_spacing)
 
+                # A clef change inside the staff (after the header, before later
+                # notes): notes from there on read in the new clef
+                sp_c = staff.line_spacing
+                clef_changes = []
+                for c in clefs:
+                    if c["x"] <= first_header_note_x or nearest_staff(c, page_staves) is not staff:
+                        continue
+                    if not (staff.top_y - 2 * sp_c <= c["y"] <= staff.bottom_y + 2 * sp_c):
+                        continue
+                    # An accidental hugs its notehead: a clef-like glyph with a
+                    # head right of it at its own height is that note's flat
+                    # (or sharp), not a clef
+                    if any(0 < h["x"] - c["x"] < 1.5 * sp_c
+                           and abs(h["y"] - c["y"]) < 1.2 * sp_c for h in noteheads):
+                        continue
+                    sign, line, octv = _clef_from_glyph(c, staff, glyphs)
+                    clef_changes.append((c["x"], sign, line, octv))
+                clef_changes.sort(key=lambda t: t[0])
+
                 # Notes and rests belonging to this staff vertically
                 # Between staff.top_y - 30 and staff.bottom_y + 30
                 staff_notes_raw = []
@@ -1248,8 +1268,9 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
                 for r in rests:
                     if nearest_staff(r, page_staves) is not staff:
                         continue
-                    # Rests of an upper or lower voice may sit well outside the staff
-                    r_pad = max(15.0, 4.0 * staff.line_spacing)
+                    # Rests of an upper or lower voice may sit well outside the
+                    # staff (a chord voice's rest hangs under the notes)
+                    r_pad = max(15.0, 7.0 * staff.line_spacing)
                     if staff.top_y - r_pad <= r["y"] <= staff.bottom_y + r_pad and staff.x_min - 5 <= r["x"] <= staff.x_max + 5:
                         # A driver-letter whole rest may print as a half rest:
                         # by the ink, the rectangle sits on the middle line.
@@ -1364,13 +1385,20 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
                         ]
                         nearby_acc.sort(key=lambda a: hx0 - a["x"])
                         exp_acc = nearby_acc[0]["name"] if nearby_acc else None
+                        # The clef in force at this note (a mid-staff change)
+                        n_sign, n_line, n_oct = staff.clef_sign, staff.clef_line, staff.clef_octave
+                        for chx, chs, chl, cho in clef_changes:
+                            if chx < n["x"]:
+                                n_sign, n_line, n_oct = chs, chl, cho
+                            else:
+                                break
                         pitch = calculate_pitch_from_y(
                             orig_y=n["y"],
                             staff_bottom_y=staff.bottom_y,
                             line_spacing=sp,
-                            clef_sign=staff.clef_sign,
-                            clef_line=staff.clef_line,
-                            clef_octave=staff.clef_octave,
+                            clef_sign=n_sign,
+                            clef_line=n_line,
+                            clef_octave=n_oct,
                             explicit_accidental=exp_acc,
                             key_fifths=cur_key,
                             measure_accidental_state=acc_state,

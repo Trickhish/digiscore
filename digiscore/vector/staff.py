@@ -94,11 +94,18 @@ def detect_staves_on_page(page, page_idx: int) -> List[Staff]:
             merged_lines.append(StaffLine(x0=best[0], x1=best[1], y=best[2]))
 
     merged_lines.sort(key=lambda l: l.y)
-    staves = _find_staves([l for l in merged_lines if l.x1 - l.x0 > 120], page_idx)
+    # A beam inside a staff is one more horizontal line between the staff's
+    # own five: it breaks the uniform-spacing scan and the whole staff is lost
+    # (a wide one-bar system with an eight-note beam across it). Lines much
+    # shorter than the page's usual staff line are beams, not staff lines
+    lens = sorted(l.x1 - l.x0 for l in merged_lines)
+    usual = lens[len(lens) // 2] if lens else 0.0
+    short_cut = max(120.0, 0.6 * usual)
+    staves = _find_staves([l for l in merged_lines if l.x1 - l.x0 > short_cut], page_idx)
     # Short staves (a one-bar last system): five short lines that start and end
     # together, away from the staves already found
     taken = [(st.top_y - st.line_spacing, st.bottom_y + st.line_spacing) for st in staves]
-    rest = [l for l in merged_lines if l.x1 - l.x0 <= 120 and not any(a <= l.y <= b for a, b in taken)]
+    rest = [l for l in merged_lines if l.x1 - l.x0 <= short_cut and not any(a <= l.y <= b for a, b in taken)]
     for st in _find_staves(rest, page_idx, aligned=True):
         staves.append(st)
     staves.sort(key=lambda st: st.top_y)

@@ -79,6 +79,15 @@ def mark_ties(staff, notes: List[dict], arcs: List[tuple]) -> None:
         def near_y(h):
             return min(abs(h["y"] - y0), abs(h["y"] - y1)) < 1.3 * sp
 
+        def stem_dir(h):
+            # A stem belongs to one voice, and a voice keeps one direction: a
+            # tie joins two heads of the same voice, so its heads share the
+            # stem's direction (a whole note is stemless: direction unknown)
+            st = h.get("stem")
+            if st is None:
+                return None
+            return "up" if st.y1 <= h["y"] + 0.5 * sp else "down"
+
         left = [h for h in heads if abs(cx(h) - x0) < 1.2 * sp and near_y(h)]
         right = [h for h in heads if abs(cx(h) - x1) < 1.2 * sp and near_y(h)]
         left = [h for h in left if h not in right] or left
@@ -93,8 +102,15 @@ def mark_ties(staff, notes: List[dict], arcs: List[tuple]) -> None:
             # Same staff position (the stop note may be missing an accidental
             # that the tie carries over the barline)
             if pitch(a)[:2] == pitch(b)[:2] and abs(a["y"] - b["y"]) < 0.3 * sp and a["x"] < b["x"]:
-                # No other notehead of the same voice between them
-                between = [h for h in heads if a["x"] < h["x"] < b["x"] and abs(h["y"] - a["y"]) < 0.3 * sp]
+                # No other notehead of the same voice between them. Heads of
+                # another voice may sit on the same line in between (two voices
+                # sharing a staff sound the same pitch an octave-voice apart in
+                # time); they keep their own stem direction
+                adir = stem_dir(a)
+                between = [h for h in heads
+                           if a["x"] < h["x"] < b["x"]
+                           and abs(h["y"] - a["y"]) < 0.3 * sp
+                           and (adir is None or stem_dir(h) in (None, adir))]
                 if not between:
                     a["tie_start"] = True
                     b["tie_stop"] = True

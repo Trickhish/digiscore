@@ -56,6 +56,24 @@ def _polyphony_by_time(events: List[List[dict]], bar_len: float, ls: float) -> O
             clusters[-1].append(e)
         else:
             clusters.append([e])
+    if any(len(c) > 2 for c in clusters):
+        # Heads a second apart stand side by side, but so does a note a
+        # quarter-beat after another in tight spacing (a pedal half and the
+        # other voice's dotted eighth): re-split the oversized bunch at the
+        # same-onset tolerance before giving up
+        refined: List[List[List[dict]]] = []
+        for c in clusters:
+            if len(c) <= 2:
+                refined.append(c)
+                continue
+            sub: List[List[List[dict]]] = []
+            for e in sorted(c, key=_x):
+                if sub and abs(_x(e) - _x(sub[-1][0])) < 0.6 * ls:
+                    sub[-1].append(e)
+                else:
+                    sub.append([e])
+            refined.extend(sub)
+        clusters = refined
     if len(clusters[0]) != 2 or any(len(c) > 2 for c in clusters):
         return None
     ends = [0.0, 0.0]

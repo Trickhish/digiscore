@@ -336,19 +336,30 @@ def detect_capella_aliases(doc) -> None:
     _cp437_alias.clear()
     _greek_sonata.clear()
     use: Dict[str, collections.Counter] = {}
+    sonata_use: Dict[str, collections.Counter] = {}
     for page in doc:
         for block in page.get_text("rawdict").get("blocks", []):
             for line in block.get("lines", []):
                 for span in line.get("spans", []):
                     base = _base_font(span.get("font", ""))
                     if base.startswith(SONATA_LAYOUT_FONTS):
-                        if any(0x391 <= ord(ch["c"]) <= 0x3D6 for ch in span.get("chars", [])):
-                            _greek_sonata.add(base)
+                        sonata_use.setdefault(base, collections.Counter()).update(
+                            ch["c"] for ch in span.get("chars", []))
                         continue
                     if not base.startswith("TT") and not re.fullmatch(r"T\d+", base):
                         continue
                     c = use.setdefault(base, collections.Counter())
                     c.update(ch["c"] for ch in span.get("chars", []))
+    # A whole music text layer read as Greek letters (a Symbol-like ToUnicode)
+    # is the Greek-Sonata encoding. A single Greek char is not: some editions
+    # map one ornament or accent to a Greek-looking code (π) while the rest of
+    # the font still reads plain Sonata, where > is an accent, not a clef
+    for base, c in sonata_use.items():
+        greek = sum(v for k, v in c.items() if 0x391 <= ord(k) <= 0x3D6)
+        # (a handful of Greek-coded symbols - clefs, accidentals - is enough:
+        # Greek-Sonata scores use few of them next to their noteheads)
+        if greek >= 10:
+            _greek_sonata.add(base)
     # Type3 fonts named T1, T2... whose text layer reads the Mac Roman bytes as
     # code page 437 (Sonata œ 0xCF -> ╧): a document with one has them all so
     for base, c in use.items():

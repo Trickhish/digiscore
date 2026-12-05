@@ -327,6 +327,61 @@ def test_shared_staff_bars_are_whole(stem, tmp_path):
     assert over <= max_over and dup <= max_dup, (over, dup)
 
 
+def test_chord_voice_rest_below_the_staff_is_read(tmp_path):
+    """Gymnopedie: the chord voice's quarter rests hang well below the bass
+    staff (about 5 spaces); without them the bar reads as one overfull voice
+    instead of bass line + chord voice."""
+    import sys
+    sys.path.insert(0, "tools")
+    from bench_synthetic import compare
+    out = str(tmp_path / "out.musicxml")
+    convert_score("examples/musetrainer/Erik_Satie_-_Gymnopedie_No.1.pdf", out,
+                  engine="vector", use_ai=False)
+    r = compare(out, "examples/musetrainer/Erik_Satie_-_Gymnopedie_No.1.mxl")
+    assert r["notes"] == 1.0 and r["onsets"] == 1.0 and r["ties"] == "8/8", r
+
+
+def test_tie_over_a_same_pitch_head_of_another_voice(tmp_path):
+    """Air and Gymnopedie: two voices sharing a staff both touch the same staff
+    line; the other voice's head between the tied pair must not break the tie
+    (a tie stays within one voice, the voices keep their stem directions)."""
+    import sys
+    sys.path.insert(0, "tools")
+    from bench_synthetic import compare
+    out = str(tmp_path / "out.musicxml")
+    convert_score("examples/musetrainer/Prelude_I_in_C_major_BWV_846_-_Well_Tempered_Clavier_First_Book.pdf",
+                  out, engine="vector", use_ai=False)
+    r = compare(out, "examples/musetrainer/Prelude_I_in_C_major_BWV_846_-_Well_Tempered_Clavier_First_Book.mxl")
+    assert r["notes"] == 1.0 and r["ties"] == "132/132", r
+
+
+def test_beam_between_staff_lines_does_not_hide_the_staff(tmp_path):
+    """Canon: a wide one-bar system whose beam runs between the staff's own
+    lines; reading the beam as a staff line made the whole system drop out."""
+    import sys
+    sys.path.insert(0, "tools")
+    from bench_synthetic import compare
+    out = str(tmp_path / "out.musicxml")
+    convert_score("examples/musetrainer/Canon_in_D_easy.pdf", out,
+                  engine="vector", use_ai=False)
+    r = compare(out, "examples/musetrainer/Canon_in_D_easy.mxl")
+    assert r["notes"] == 1.0 and r["onsets"] == 1.0, r
+
+
+def test_fingering_under_a_beam_is_not_a_tuplet_and_midstaff_clef_change(tmp_path):
+    """Canon: fingering digits under a beam must not rescale the beam's notes;
+    Carol: a clef change in the middle of a staff pitches the notes after it
+    in the new clef."""
+    import sys
+    sys.path.insert(0, "tools")
+    from bench_synthetic import compare
+    out = str(tmp_path / "out.musicxml")
+    convert_score("examples/musetrainer/Carol_of_the_Bells_easy_piano.pdf", out,
+                  engine="vector", use_ai=False)
+    r = compare(out, "examples/musetrainer/Carol_of_the_Bells_easy_piano.mxl")
+    assert r["notes"] == 1.0 and r["onsets"] == 1.0 and r["ties"] == "8/8", r
+
+
 def test_signature_zone_after_a_repeat_is_not_a_bar_and_3_4_is_inferred(tmp_path):
     """
     Verkaik-Absalom: a Finale font draws its 3/4 as one glyph digiScore cannot read,
@@ -430,3 +485,16 @@ def test_dots_of_a_font_with_a_damaged_table_are_found_as_ink(stem, tmp_path):
     out = str(tmp_path / "out.musicxml")
     convert_score(pdf, out, engine="vector", use_ai=False, choir=True)
     assert compare(out, pdf[:-4] + ".mxl", choir=True)["notes"] >= 0.99
+
+
+def test_single_greek_char_in_maestro_does_not_make_accents_clefs(tmp_path):
+    """Selig: one 'π' in a Maestro font flipped the whole font to Greek-Sonata
+    decoding, where '>' (an accent) became an F clef and the soprano read in
+    the bass clef from that note on."""
+    import sys
+    sys.path.insert(0, "tools")
+    from bench_synthetic import compare
+    out = str(tmp_path / "out.musicxml")
+    convert_score("examples/cpdl/Selig_sind_die_Toten.pdf", out, engine="vector", use_ai=False)
+    r = compare(out, "examples/cpdl/Selig_sind_die_Toten.mxl", choir=True)
+    assert r["notes"] >= 0.99, r

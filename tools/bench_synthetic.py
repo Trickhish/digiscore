@@ -39,8 +39,12 @@ def tokens(part):
         else:
             p = n.pitch.nameWithOctave
         lyr = tuple(l.text for l in n.lyrics) if not n.isRest else ()
-        out.append((p, float(n.quarterLength), lyr))
-    return out
+        # (offset, pitch) order: the same notes however the exporter ordered the
+        # voices sharing a staff (a melody-first file against an
+        # accompaniment-first reference read the same)
+        out.append((round(float(n.getOffsetInHierarchy(part)), 3), p,
+                    float(n.quarterLength), lyr))
+    return sorted(out)
 
 
 def onset_ratio(pred_part, gt_part, shift=0) -> float:
@@ -214,12 +218,12 @@ def compare(pred_path, gt_path, choir=False):
             onsets.append(0.0)
             continue
         pt, gtk = tokens(pred.parts[i]), tokens(gp)
-        r = ratio([t[:2] for t in pt], [t[:2] for t in gtk])
+        r = ratio([t[1:3] for t in pt], [t[1:3] for t in gtk])
         # Reference files sometimes write a tenor's octave-treble clef as a plain
         # treble clef: a whole part one octave off is that, not a reading error
         for shift in (12, -12):
-            shifted = [(_transpose(t[0], shift), t[1]) for t in gtk]
-            r2 = ratio([t[:2] for t in pt], shifted)
+            shifted = [(_transpose(t[1], shift), t[2]) for t in gtk]
+            r2 = ratio([t[1:3] for t in pt], shifted)
             if r2 > max(r, 0.5) + 0.2:
                 r = r2
                 octave_parts.append(gp.partName or f"P{i + 1}")
@@ -230,8 +234,8 @@ def compare(pred_path, gt_path, choir=False):
         # numbers typed into the first syllable ("2. Swift") are not part of it
         def _clean(x):
             return re.sub(r"^\d+[.)]\s*", "", x.replace("\xa0", " ")).strip()
-        lg = [_clean(x) for t in gtk for x in t[2] if x and any(c.isalpha() for c in x)]
-        lp = [_clean(x) for t in pt for x in t[2] if x and any(c.isalpha() for c in x)]
+        lg = [_clean(x) for t in gtk for x in t[3] if x and any(c.isalpha() for c in x)]
+        lp = [_clean(x) for t in pt for x in t[3] if x and any(c.isalpha() for c in x)]
         if lg:
             lyrics.append(ratio(lp, lg))
             lyr_weighted.append((ratio(lp, lg), len(lg)))
