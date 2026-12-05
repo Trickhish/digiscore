@@ -189,9 +189,24 @@ def extract_lyrics_for_staff(
         # Only when the page's lyrics are upright: some editions set the whole
         # text in italic
         if len(styled) < 0.3 * max(1, n_page_words):
-            band_words = plain
-            if not band_words:
-                return []
+            plain_texts = [w for w in plain if w[4] != "-"]
+            # Words an edition italicises for emphasis (repeated text such as
+            # "Va-mos") are lyrics all the same. Single italic letters are
+            # dynamics (f, m): dropping them must not leave a line of hyphen
+            # strokes alone, and a dynamics-only band must not become lyrics
+            styled_texts = [w for w in styled_band
+                            if re.search(r"[^\W\d_]{2}", w[4])]
+            # The styled words are this line's lyrics only when a hyphenated
+            # line runs through the band: hyphen strokes with no word of
+            # their own (else italic directions, verse numbers or a one-off
+            # attribution line would become lyrics)
+            hyphen_strokes = [w for w in plain if w[4] == "-"]
+            if plain_texts or not styled_texts or not hyphen_strokes:
+                band_words = plain
+                if not band_words:
+                    return []
+            else:
+                band_words = list(styled_band)
 
     # Cluster real words into lines by baseline; hyphen strokes join the line they sit inside
     hyphens = [w for w in band_words if w[4] == "-"]
@@ -338,6 +353,54 @@ def extract_lyrics_for_staff(
     # Sort lyric lines by verse number
     lyric_lines.sort(key=lambda l: l.verse_number)
     return lyric_lines
+
+
+def find_footer_words(pages: List[Tuple[List[Tuple], object]]) -> List[set]:
+    """Words of text lines repeated verbatim under the last staff of several
+    pages: a licence or distribution notice printed on every page, not lyrics.
+
+    pages: (page_words, last_staff) per page. A line counts when it sits well
+    below the staff and holds several words; two pages agreeing on the same
+    word sequence is the footer.
+    """
+    per_page: List[List[Tuple[tuple, List[Tuple]]]] = []
+    for words, staff in pages:
+        lines: List[List[Tuple]] = []
+        if staff is None:
+            per_page.append([])
+            continue
+        bottom, sp = staff.bottom_y, staff.line_spacing
+        x_lo, x_hi = staff.x_min - 20, staff.x_max + 20
+        band = []
+        for w in words:
+            x0, y0, x1, y1, text = w[0], w[1], w[2], w[3], (w[4] or "").strip()
+            if not text or text == "-" or re.fullmatch(r"\d+", text):
+                continue
+            if not (bottom + 2.5 * sp < y0 and y0 <= bottom + 120.0
+                    and x_lo <= x0 <= x_hi):
+                continue
+            band.append(w)
+        for w in sorted(band, key=lambda w: w[3]):
+            if lines and abs(w[3] - lines[-1][-1][3]) < 2.5:
+                lines[-1].append(w)
+            else:
+                lines.append([w])
+        per_page.append([(tuple(w[4] for w in ln), ln)
+                         for ln in lines if len(ln) >= 4])
+
+    out: List[set] = [set() for _ in per_page]
+    seen: Dict[tuple, List[int]] = {}
+    for pi, lines in enumerate(per_page):
+        for key, ln in lines:
+            seen.setdefault(key, []).append(pi)
+    for key, pis in seen.items():
+        if len(set(pis)) < 2:
+            continue
+        for pi in set(pis):
+            for k, ln in per_page[pi]:
+                if k == key:
+                    out[pi].update(tuple(w) for w in ln)
+    return out
 
 
 def match_syllables_to_notes(

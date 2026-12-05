@@ -9,7 +9,7 @@ import pymupdf
 from digiscore.vector.ties import find_arcs, mark_ties
 from digiscore.smufl import detect_capella_aliases, detect_named_fonts, glyph_trace, detect_mscore_flavour, get_glyph_name, is_clef, is_notehead, is_rest
 from digiscore.vector.duration import resolve_note_durations
-from digiscore.vector.lyrics import extract_lyrics_for_staff, extract_text_tokens, match_syllables_to_notes, styled_tokens
+from digiscore.vector.lyrics import extract_lyrics_for_staff, extract_text_tokens, find_footer_words, match_syllables_to_notes, styled_tokens
 from digiscore.vector.measure import create_measures_for_staff, extract_barlines_for_staff, find_endings, find_repeat_dots, _weak_barline_xs, _span_barline_xs
 from digiscore.vector.pitch import calculate_pitch_from_y
 from digiscore.vector.staff import Staff, System, detect_staves_on_page, group_staves_into_systems
@@ -1032,6 +1032,16 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
     if not all_systems:
         return {}
 
+    # A licence / distribution line repeats verbatim under the last staff of
+    # several pages: drop it before it becomes lyrics of the bottom part
+    footer_sets = find_footer_words([
+        (pd["words"],
+         max(pd["staves"], key=lambda s: s.top_y) if pd["staves"] else None)
+        for pd in page_data
+    ])
+    for pd, fw in zip(page_data, footer_sets):
+        pd["footer_words"] = fw
+
     _assign_parts(page_data)
     all_systems = [sy for pd in page_data for sy in pd["systems"]]
 
@@ -1279,8 +1289,13 @@ def parse_vector_score(doc: pymupdf.Document) -> dict:
                 next_top = min(below) if below else staff.bottom_y + 90.0
                 
                 # Extract lyrics
+                lyric_words = words
+                if not below:
+                    fw = p_info.get("footer_words") or set()
+                    if fw:
+                        lyric_words = [w for w in words if tuple(w) not in fw]
                 lyric_lines = extract_lyrics_for_staff(
-                    page_words=words,
+                    page_words=lyric_words,
                     staff_bottom_y=staff.bottom_y,
                     next_staff_top_y=next_top,
                     staff_x_min=staff.x_min,
